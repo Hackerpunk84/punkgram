@@ -1,0 +1,193 @@
+# PunkGram
+
+**HackerPunk Telegram OSINT Toolkit** — CLI per profilazione, enum membri, harvest messaggi/media e intel su canali broadcast (membri nascosti).
+
+![PunkGram menu](docs/screenshots/01-menu.png)
+
+| | |
+|---|---|
+| **Version** | `v0.2.0-test` |
+| **Author** | [@hackerpunk](https://github.com/) — PhD Curzi Fernando L. |
+| **Lab** | HackerPunk Lab |
+| **License** | [MIT](LICENSE) |
+| **Stack** | Python 3.10+, Telethon, Click, Rich |
+
+> Uso autorizzato / laboratorio OSINT only. Non usare su target senza permesso.
+
+---
+
+## Screenshot
+
+### Menu principale
+![Menu](docs/screenshots/01-menu.png)
+
+### People-hunt (broadcast / NoName-style)
+![People-hunt](docs/screenshots/02-people-hunt.png)
+
+### Setup rapido
+![Setup](docs/screenshots/03-setup.png)
+
+### Panoramica moduli
+![Modules](docs/screenshots/04-modules.png)
+
+---
+
+## Moduli
+
+| # | Comando | Descrizione |
+|---|---------|-------------|
+| 1 | `profile` | Lookup profilo user / bot / canale / gruppo |
+| 2 | `members` | Enum membri + admin (megagroup); offre channel-intel / people-hunt |
+| 3 | `messages` | Download / filtro messaggi |
+| 4 | `media` | Download media + EXIF / GPS |
+| 5 | `channel-intel` | Pivot broadcast: linked chat, bot, firme, dialog correlati |
+| 6 | `people-hunt` | Path API alternate per admin/user su canali tipo NoName |
+| 7 | test | Verifica sessione Telethon |
+| 9 | `config` | Wizard `.env` (API_ID / API_HASH / PHONE / SESSION) |
+
+Dettaglio API e roadmap: [`ROADMAP_API.txt`](ROADMAP_API.txt).
+
+---
+
+## Installazione
+
+```bash
+git clone https://github.com/<OWNER>/punkgram.git
+cd punkgram
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
+
+### Credenziali Telegram
+
+1. Crea un'app su [my.telegram.org/apps](https://my.telegram.org/apps)
+2. Configura `.env`:
+
+```bash
+python main.py config
+# oppure menu → [9] CONFIG .ENV
+```
+
+Variabili:
+
+```env
+API_ID=12345678
+API_HASH=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+PHONE=+391234567890
+SESSION_NAME=punkgram-session
+```
+
+3. Verifica login:
+
+```bash
+python main.py
+# menu → [7] TEST CONNESSIONE
+```
+
+---
+
+## Uso
+
+### Menu interattivo
+
+```bash
+python main.py
+```
+
+### Comandi diretti
+
+```bash
+python main.py profile  -t @username
+python main.py members  -t @somepublicgroup --max-members 50
+python main.py messages -t @somepublicgroup --limit 20
+python main.py media    -t @somepublicgroup --limit 5
+python main.py channel-intel -t 'https://t.me/+INVITE' --join-invite
+python main.py people-hunt   -t 'https://t.me/+INVITE' --join-invite --save
+```
+
+### Formati target
+
+- `@username`
+- `https://t.me/name`
+- `https://t.me/+INVITE` (usa `--join-invite` se non sei ancora membro)
+- `'Titolo canale'` (se già nei dialog della sessione)
+
+---
+
+## People-hunt (broadcast chiusi)
+
+Su canali `broadcast=True` con `can_view_participants=False` la member list non è esposta. PunkGram prova path alternativi:
+
+1. **Invite peek** — `CheckChatInvite` sample (meglio **prima** del join)
+2. **Admins / Bots** filters
+3. **Alphabet search** — `ChannelParticipantsSearch(a-z0-9_)`
+4. **contacts.Search** — token da titolo/about
+5. **Mention harvest** + resolve
+6. **GetParticipant** / **GetFullUser**
+
+```bash
+python main.py people-hunt -t 'https://t.me/+HASH' --join-invite -o output/people.json --save
+```
+
+---
+
+## Output
+
+- Report a video (Rich)
+- JSON opzionale in `output/`
+- SQLite opzionale (`--db` sui moduli che lo supportano)
+- Media in `output/media/`
+
+I path `output/`, `logs/`, `*.session`, `.env` sono in `.gitignore`.
+
+---
+
+## Struttura
+
+```
+punkgram/
+├── main.py              # CLI + menu
+├── ui.py                # Branding / menu / prompt
+├── client.py            # Telethon client + resolve target/invite
+├── config.py            # .env wizard
+├── utils.py             # JSON / SQLite helpers
+├── modules/
+│   ├── profile.py
+│   ├── members.py
+│   ├── messages.py
+│   ├── media.py
+│   ├── channel_intel.py
+│   └── people_hunt.py
+├── docs/screenshots/    # Screenshot documentazione
+├── ROADMAP_API.txt
+├── LICENSE
+└── requirements.txt
+```
+
+---
+
+## Versioni
+
+| Tag | Note |
+|-----|------|
+| `v0.1.0-test` | Baseline: profile, members, messages, media, channel-intel |
+| `v0.2.0-test` | People-hunt + roadmap API |
+
+Release tarball locali (non versionati): `releases/punkgram-v*.tar.gz`.
+
+---
+
+## Disclaimer
+
+Tool pensato per **esercitazioni OSINT autorizzate** e hardening. L’operatore è responsabile del rispetto di leggi, ToS Telegram e scope autorizzato.
+
+---
+
+## Credits
+
+**PunkGram** — HackerPunk Lab  
+Author: **@hackerpunk — PhD Curzi Fernando L.**  
+Contact: `hackerpunk2020@gmail.com`
+
+Metodologia di riferimento: toolkit OSINT Telegram (Hackers-Arise).
