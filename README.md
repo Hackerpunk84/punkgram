@@ -52,7 +52,7 @@ Dettaglio API e roadmap: [`ROADMAP_API.txt`](ROADMAP_API.txt).
 ## Installazione
 
 ```bash
-git clone https://github.com/<OWNER>/punkgram.git
+git clone https://github.com/Hackerpunk84/punkgram.git
 cd punkgram
 python3 -m venv venv
 source venv/bin/activate
