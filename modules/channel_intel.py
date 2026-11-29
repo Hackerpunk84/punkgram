@@ -1,0 +1,490 @@
+"""Credits: @hackerpunk — PhD Curzi Fernando L.
+
+Advanced intel for broadcast / restricted channels where member lists are hidden.
+
+When GetParticipants fails (ChatAdminRequired / can_view_participants=False),
+this module gathers pivot intelligence:
+  - full channel metadata
+  - linked discussion group (+ optional member scrape there)
+  - t.me / invite / bot / @mention pivots from about + recent posts
+  - post_author signatures, forward origins
+  - related dialogs already visible to the session
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from collections import Counter
+from datetime import datetime
+from urllib.parse import urlparse, parse_qs
+
+from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
+from rich import box
+from telethon import TelegramClient
+from telethon.tl.functions.channels import GetFullChannelRequest
+from telethon.tl.types import (
+    Channel,
+    MessageEntityMention,
+    MessageEntityMentionName,
+    MessageEntityTextUrl,
+    MessageEntityUrl,
+)
+
+from client import resolve_entity
+
+console = Console()
+
+TME_RE = re.compile(
+    r"(?:https?://)?(?:www\.)?t\.me/([A-Za-z0-9_+/=.-]+(?:\?[^\s]*)?)",
+    re.I,
+)
+AT_RE = re.compile(r"(?<![A-Za-z0-9_])@([A-Za-z][A-Za-z0-9_]{3,})")
+URL_RE = re.compile(r"https?://[^\s<>\"']+", re.I)
+
+
+def _uniq(seq: list) -> list:
+    out, seen = [], set()
+    for x in seq:
+        key = x if not isinstance(x, dict) else tuple(sorted(x.items()))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(x)
+    return out
+
+
+def _classify_tme(path: str) -> dict:
+    """Classify a t.me path into username / invite / bot-deep-link / other."""
+    path = path.strip().strip("/")
+    low = path.lower()
+    if low.startswith("+") or low.startswith("joinchat/"):
+        return {"kind": "invite", "value": f"https://t.me/{path}", "raw": path}
+    if "?" in path and ("start=" in path or "startapp=" in path):
+        user = path.split("?")[0]
+        qs = parse_qs(urlparse("https://t.me/" + path).query)
+        return {
+            "kind": "bot_deeplink",
+            "value": f"@{user.lstrip('@')}",
+            "username": user.split("/")[0],
+            "start": (qs.get("start") or qs.get("startapp") or [None])[0],
+            "raw": path,
+        }
+    user = path.split("/")[0].split("?")[0]
+    if user.lower() in ("addstickers", "addemoji", "share", "socks", "proxy"):
+        return {"kind": "special", "value": path, "raw": path}
+    return {"kind": "username", "value": f"@{user.lstrip('@')}", "username": user, "raw": path}
+
+
+def extract_pivots_from_text(text: str) -> list[dict]:
+    if not text:
+        return []
+    pivots = []
+    for m in TME_RE.finditer(text):
+        pivots.append(_classify_tme(m.group(1)))
+    for m in AT_RE.finditer(text):
+        pivots.append({"kind": "mention", "value": f"@{m.group(1)}", "username": m.group(1)})
+    for m in URL_RE.finditer(text):
+        url = m.group(0).rstrip(").,;]")
+        if "t.me/" in url.lower():
+            continue
+        pivots.append({"kind": "url", "value": url})
+    return pivots
+
+
+async def _harvest_message_intel(
+    client: TelegramClient,
+    entity,
+    *,
+    limit: int = 200,
+) -> dict:
+    senders: Counter = Counter()
+    authors: Counter = Counter()
+    forwards: Counter = Counter()
+    pivots: list[dict] = []
+    sample_posts: list[dict] = []
+
+    count = 0
+    async for msg in client.iter_messages(entity, limit=limit):
+        count += 1
+        senders[str(msg.sender_id)] += 1
+
+        if getattr(msg, "post_author", None):
+            authors[msg.post_author] += 1
+
+        if msg.forward:
+            fwd_id = getattr(msg.forward, "from_id", None)
+            forwards[str(fwd_id)] += 1
+            if getattr(msg.forward, "from_name", None):
+                forwards[f"name:{msg.forward.from_name}"] += 1
+            if getattr(msg.forward, "channel_post", None):
+                forwards[f"channel_post:{msg.forward.channel_post}"] += 1
+
+        text = msg.message or ""
+        pivots.extend(extract_pivots_from_text(text))
+
+        if msg.entities:
+            for ent in msg.entities:
+                if isinstance(ent, MessageEntityMention):
+                    token = text[ent.offset : ent.offset + ent.length]
+                    pivots.append({"kind": "mention", "value": token})
+                elif isinstance(ent, MessageEntityMentionName):
+                    pivots.append(
+                        {"kind": "mention_id", "value": f"id:{ent.user_id}", "user_id": ent.user_id}
+                    )
+                elif isinstance(ent, (MessageEntityUrl, MessageEntityTextUrl)):
+                    url = (
+                        ent.url
+                        if isinstance(ent, MessageEntityTextUrl)
+                        else text[ent.offset : ent.offset + ent.length]
+                    )
+                    if "t.me/" in (url or "").lower():
+                        m = TME_RE.search(url)
+                        if m:
+                            pivots.append(_classify_tme(m.group(1)))
+                    else:
+                        pivots.append({"kind": "url", "value": url})
+
+        if getattr(msg, "via_bot_id", None):
+            pivots.append({"kind": "via_bot", "value": f"id:{msg.via_bot_id}", "user_id": msg.via_bot_id})
+
+        if len(sample_posts) < 8:
+            sample_posts.append(
+                {
+                    "message_id": msg.id,
+                    "date": msg.date.isoformat() if msg.date else None,
+                    "views": getattr(msg, "views", 0) or 0,
+                    "text": (text[:180] + ("..." if len(text) > 180 else "")) if text else None,
+                    "has_media": msg.media is not None,
+                    "post_author": getattr(msg, "post_author", None),
+                }
+            )
+
+        await asyncio.sleep(0.05)
+
+    # dedupe pivots by kind+value
+    deduped, seen = [], set()
+    for p in pivots:
+        key = (p.get("kind"), p.get("value"))
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(p)
+
+    return {
+        "messages_scanned": count,
+        "senders": dict(senders),
+        "post_authors": dict(authors),
+        "forwards": dict(forwards),
+        "pivots": deduped,
+        "sample_posts": sample_posts,
+    }
+
+
+async def _try_linked_members(
+    client: TelegramClient,
+    linked_entity,
+    *,
+    max_members: int = 200,
+) -> dict:
+    """If linked discussion is a megagroup, attempt member scrape there."""
+    from modules.members import scrape_members
+
+    meta = {
+        "id": linked_entity.id,
+        "title": getattr(linked_entity, "title", None),
+        "username": getattr(linked_entity, "username", None),
+        "megagroup": getattr(linked_entity, "megagroup", None),
+        "broadcast": getattr(linked_entity, "broadcast", None),
+        "members": [],
+        "members_error": None,
+    }
+    if not getattr(linked_entity, "megagroup", False):
+        meta["members_error"] = "linked chat is not a megagroup"
+        return meta
+
+    target = (
+        f"@{linked_entity.username}"
+        if getattr(linked_entity, "username", None)
+        else str(linked_entity.id)
+    )
+    try:
+        console.print(f"[cyan] Linked discussion looks enumerable → scraping {target}...[/cyan]")
+        members = await scrape_members(client, target, max_members=max_members)
+        meta["members"] = members
+    except Exception as e:
+        meta["members_error"] = f"{type(e).__name__}: {e}"
+    return meta
+
+
+async def _related_dialogs(client: TelegramClient, title: str, about: str) -> list[dict]:
+    """Find already-joined dialogs whose title/username resembles this channel."""
+    tokens = set()
+    for blob in (title or "", about or ""):
+        for tok in re.findall(r"[A-Za-z0-9_]{4,}", blob):
+            if tok.lower() not in {"https", "http", "telegram", "contact", "start"}:
+                tokens.add(tok.lower())
+    # keep strongest tokens
+    tokens = {t for t in tokens if any(c.isdigit() for c in t) or len(t) >= 6}
+    if not tokens:
+        return []
+
+    hits = []
+    async for d in client.iter_dialogs():
+        name = (d.name or "").lower()
+        uname = (getattr(d.entity, "username", None) or "").lower()
+        blob = f"{name} {uname}"
+        if any(t in blob for t in tokens):
+            # skip exact same id later by caller
+            hits.append(
+                {
+                    "id": d.id,
+                    "title": d.name,
+                    "username": getattr(d.entity, "username", None),
+                    "is_channel": isinstance(d.entity, Channel),
+                    "megagroup": getattr(d.entity, "megagroup", None),
+                    "broadcast": getattr(d.entity, "broadcast", None),
+                }
+            )
+        if len(hits) >= 25:
+            break
+    return hits
+
+
+async def gather_channel_intel(
+    client: TelegramClient,
+    target: str,
+    *,
+    join_invite: bool = False,
+    message_limit: int = 200,
+    linked_member_limit: int = 200,
+) -> dict:
+    """Collect advanced intel for restricted/broadcast channels."""
+    entity = await resolve_entity(client, target, join_invite=join_invite)
+    scraped_at = datetime.utcnow().isoformat() + "Z"
+
+    report = {
+        "queried_target": target,
+        "scraped_at": scraped_at,
+        "channel": {},
+        "restrictions": {},
+        "linked_discussion": None,
+        "message_intel": {},
+        "related_dialogs": [],
+        "notes": [],
+    }
+
+    if not isinstance(entity, Channel):
+        report["notes"].append("Target is not a Channel — module optimized for broadcast channels.")
+        report["channel"] = {
+            "id": getattr(entity, "id", None),
+            "title": getattr(entity, "title", None) or getattr(entity, "first_name", None),
+            "type": type(entity).__name__,
+        }
+        return report
+
+    full = await client(GetFullChannelRequest(entity))
+    fc = full.full_chat
+    about = getattr(fc, "about", None) or ""
+
+    report["channel"] = {
+        "id": entity.id,
+        "access_hash": getattr(entity, "access_hash", None),
+        "title": entity.title,
+        "username": entity.username,
+        "megagroup": bool(entity.megagroup),
+        "broadcast": bool(entity.broadcast),
+        "verified": bool(getattr(entity, "verified", False)),
+        "scam": bool(getattr(entity, "scam", False)),
+        "fake": bool(getattr(entity, "fake", False)),
+        "participants_count": getattr(fc, "participants_count", None),
+        "online_count": getattr(fc, "online_count", None),
+        "about": about,
+        "linked_chat_id": getattr(fc, "linked_chat_id", None),
+    }
+    report["restrictions"] = {
+        "can_view_participants": bool(getattr(fc, "can_view_participants", False)),
+        "hidden_prehistory": bool(getattr(fc, "hidden_prehistory", False)),
+        "members_hidden": entity.broadcast and not bool(getattr(fc, "can_view_participants", False)),
+    }
+
+    if report["restrictions"]["members_hidden"]:
+        report["notes"].append(
+            "Broadcast channel with hidden participants — direct member/admin enum impossible without admin rights."
+        )
+
+    # About pivots
+    about_pivots = extract_pivots_from_text(about)
+    report["about_pivots"] = about_pivots
+
+    # Linked discussion
+    linked_id = getattr(fc, "linked_chat_id", None)
+    if linked_id:
+        try:
+            linked = await client.get_entity(linked_id)
+            report["linked_discussion"] = await _try_linked_members(
+                client, linked, max_members=linked_member_limit
+            )
+            if report["linked_discussion"].get("members"):
+                report["notes"].append(
+                    f"Recovered {len(report['linked_discussion']['members'])} identities "
+                    f"from linked discussion group."
+                )
+        except Exception as e:
+            report["linked_discussion"] = {
+                "id": linked_id,
+                "members": [],
+                "members_error": f"{type(e).__name__}: {e}",
+            }
+    else:
+        report["notes"].append("No linked discussion group on this channel.")
+
+    # Message harvest
+    console.print(f"[cyan] Scanning last {message_limit} posts for pivots / signatures...[/cyan]")
+    report["message_intel"] = await _harvest_message_intel(
+        client, entity, limit=message_limit
+    )
+
+    # Related dialogs in this session
+    related = await _related_dialogs(client, entity.title or "", about)
+    report["related_dialogs"] = [
+        r for r in related if r.get("id") not in (entity.id, -entity.id, int(f"-100{entity.id}"))
+    ]
+
+    # Resolve public pivot usernames lightly (no join)
+    resolved_pivots = []
+    for p in _uniq(about_pivots + report["message_intel"].get("pivots", []))[:40]:
+        entry = dict(p)
+        if p.get("kind") in ("username", "mention", "bot_deeplink") and p.get("username"):
+            try:
+                ent = await client.get_entity(p["username"])
+                entry["resolved"] = {
+                    "id": ent.id,
+                    "type": type(ent).__name__,
+                    "title": getattr(ent, "title", None) or getattr(ent, "first_name", None),
+                    "username": getattr(ent, "username", None),
+                    "megagroup": getattr(ent, "megagroup", None),
+                    "broadcast": getattr(ent, "broadcast", None),
+                    "bot": getattr(ent, "bot", None),
+                }
+            except Exception as ex:
+                entry["resolved_error"] = f"{type(ex).__name__}: {ex}"
+            await asyncio.sleep(0.15)
+        resolved_pivots.append(entry)
+    report["resolved_pivots"] = resolved_pivots
+
+    return report
+
+
+def display_channel_intel(report: dict):
+    """Rich terminal report for advanced channel intel."""
+    ch = report.get("channel") or {}
+    restr = report.get("restrictions") or {}
+    console.print(
+        Panel(
+            f"[bold cyan]Channel Intel (advanced): {ch.get('title') or report.get('queried_target')}[/bold cyan]\n"
+            f"id={ch.get('id')}  ·  username={ch.get('username') or 'None'}  ·  "
+            f"broadcast={ch.get('broadcast')}  ·  megagroup={ch.get('megagroup')}\n"
+            f"subscribers≈{ch.get('participants_count')}  ·  "
+            f"can_view_participants={restr.get('can_view_participants')}  ·  "
+            f"members_hidden={restr.get('members_hidden')}",
+            border_style="magenta",
+        )
+    )
+
+    if ch.get("about"):
+        console.print(Panel(ch["about"], title="About / bio", border_style="blue"))
+
+    # Notes
+    for note in report.get("notes") or []:
+        console.print(f"[yellow]• {note}[/yellow]")
+
+    # Linked discussion
+    linked = report.get("linked_discussion")
+    if linked:
+        lt = Table(title="Linked discussion", box=box.ROUNDED)
+        lt.add_column("Field", style="cyan")
+        lt.add_column("Value")
+        for k in ("id", "title", "username", "megagroup", "broadcast", "members_error"):
+            if linked.get(k) is not None:
+                lt.add_row(k, str(linked.get(k)))
+        lt.add_row("members_recovered", str(len(linked.get("members") or [])))
+        console.print(lt)
+        members = linked.get("members") or []
+        if members:
+            mt = Table(title="Members from linked discussion (preview)", box=box.ROUNDED)
+            mt.add_column("Role", style="magenta")
+            mt.add_column("ID", style="cyan")
+            mt.add_column("Username", style="green")
+            mt.add_column("Name")
+            for m in members[:30]:
+                name = f"{m.get('first_name','')} {m.get('last_name','')}".strip() or "-"
+                uname = f"@{m['username']}" if m.get("username") else "-"
+                mt.add_row(m.get("role") or "member", str(m.get("id")), uname, name)
+            console.print(mt)
+
+    # Pivots
+    pivots = report.get("resolved_pivots") or report.get("about_pivots") or []
+    if pivots:
+        pt = Table(title="Pivots (about + posts)", box=box.ROUNDED)
+        pt.add_column("Kind", style="magenta")
+        pt.add_column("Value", style="green")
+        pt.add_column("Resolved")
+        for p in pivots[:40]:
+            resolved = p.get("resolved")
+            if resolved:
+                rtxt = (
+                    f"{resolved.get('type')} id={resolved.get('id')} "
+                    f"{resolved.get('title') or ''} @{resolved.get('username') or '-'}"
+                )
+            else:
+                rtxt = p.get("resolved_error") or "-"
+            pt.add_row(str(p.get("kind")), str(p.get("value")), rtxt[:80])
+        console.print(pt)
+
+    # Message intel summary
+    mi = report.get("message_intel") or {}
+    console.print(
+        f"[cyan]Messages scanned:[/cyan] {mi.get('messages_scanned', 0)}  ·  "
+        f"post_authors={mi.get('post_authors') or {}}  ·  "
+        f"senders={mi.get('senders') or {}}"
+    )
+
+    samples = mi.get("sample_posts") or []
+    if samples:
+        st = Table(title="Recent posts sample", box=box.ROUNDED)
+        st.add_column("ID", style="cyan", width=8)
+        st.add_column("Date", width=20)
+        st.add_column("Views", justify="right", width=6)
+        st.add_column("Text")
+        for s in samples:
+            st.add_row(
+                str(s.get("message_id")),
+                str(s.get("date") or "-")[:19],
+                str(s.get("views") or 0),
+                (s.get("text") or "-").replace("\n", " ")[:70],
+            )
+        console.print(st)
+
+    related = report.get("related_dialogs") or []
+    if related:
+        rt = Table(title="Related dialogs already in this session", box=box.ROUNDED)
+        rt.add_column("ID", style="cyan")
+        rt.add_column("Title")
+        rt.add_column("Username", style="green")
+        rt.add_column("Type")
+        for r in related[:20]:
+            kind = (
+                "megagroup"
+                if r.get("megagroup")
+                else ("channel" if r.get("broadcast") else "chat/other")
+            )
+            rt.add_row(
+                str(r.get("id")),
+                str(r.get("title") or "-"),
+                f"@{r['username']}" if r.get("username") else "-",
+                kind,
+            )
+        console.print(rt)

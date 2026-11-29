@@ -1,0 +1,190 @@
+"""Credits: @hackerpunk — PhD Curzi Fernando L."""
+import asyncio
+from datetime import datetime
+
+from rich.console import Console
+from rich.panel import Panel
+from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn
+from rich.table import Table
+from rich import box
+from telethon import TelegramClient
+from telethon.errors import FloodWaitError
+
+from client import resolve_entity
+
+console = Console()
+
+
+def _parse_forward(fwd) -> dict | None:
+    if not fwd:
+        return None
+    return {
+        "from_id": getattr(getattr(fwd, "from_id", None), "user_id", None)
+        or getattr(getattr(fwd, "from_id", None), "channel_id", None),
+        "from_name": getattr(fwd, "from_name", None),
+        "date": fwd.date.isoformat() if getattr(fwd, "date", None) else None,
+        "channel_post": getattr(fwd, "channel_post", None),
+        "post_author": getattr(fwd, "post_author", None),
+    }
+
+
+def _parse_media(media) -> dict | None:
+    if not media:
+        return None
+    return {
+        "type": type(media).__name__,
+        "document_id": getattr(getattr(media, "document", None), "id", None),
+        "photo_id": getattr(getattr(media, "photo", None), "id", None),
+        "mime_type": getattr(getattr(media, "document", None), "mime_type", None),
+        "size": getattr(getattr(media, "document", None), "size", None),
+    }
+
+
+def serializable_messages(messages: list[dict]) -> list[dict]:
+    """Strip in-memory Telethon objects before JSON/DB persistence."""
+    return [{k: v for k, v in m.items() if k != "_raw_msg"} for m in messages]
+
+
+def display_messages(target: str, messages: list[dict], preview: int = 30):
+    """Show a Rich report for scraped messages."""
+    if not messages:
+        console.print("[yellow] Nessun messaggio da mostrare.[/yellow]")
+        return
+
+    with_media = sum(1 for m in messages if m.get("has_media"))
+    forwarded = sum(1 for m in messages if m.get("is_forwarded"))
+    pinned = sum(1 for m in messages if m.get("pinned"))
+    total_views = sum(int(m.get("views") or 0) for m in messages)
+
+    console.print(
+        Panel(
+            f"[bold cyan]Messages Report: {target}[/bold cyan]\n"
+            f"Total: [bold]{len(messages)}[/bold]  ·  "
+            f"Media: {with_media}  ·  "
+            f"Forwarded: {forwarded}  ·  "
+            f"Pinned: {pinned}  ·  "
+            f"Views sum: {total_views}",
+            border_style="blue",
+        )
+    )
+
+    table = Table(
+        title=f" Messages (showing {min(preview, len(messages))} of {len(messages)})",
+        box=box.ROUNDED,
+        show_lines=False,
+    )
+    table.add_column("#", style="dim", width=4, justify="right")
+    table.add_column("ID", style="cyan", width=8)
+    table.add_column("Date", style="dim", width=20)
+    table.add_column("Sender", style="green", width=16)
+    table.add_column("Views", justify="right", width=6)
+    table.add_column("Flags", width=10)
+    table.add_column("Text", style="white")
+
+    for i, m in enumerate(messages[:preview], 1):
+        sender = (
+            f"@{m['sender_username']}"
+            if m.get("sender_username")
+            else str(m.get("sender_id") or "-")
+        )
+        flags = []
+        if m.get("has_media"):
+            flags.append("media")
+        if m.get("is_forwarded"):
+            flags.append("fwd")
+        if m.get("pinned"):
+            flags.append("pin")
+        text = (m.get("text") or "").replace("\n", " ")
+        if len(text) > 80:
+            text = text[:77] + "..."
+        table.add_row(
+            str(i),
+            str(m.get("message_id", "")),
+            str(m.get("date") or "-")[:19],
+            sender[:16],
+            str(m.get("views") or 0),
+            ",".join(flags) or "-",
+            text or "-",
+        )
+
+    console.print(table)
+    if len(messages) > preview:
+        console.print(
+            f"[dim]… altri {len(messages) - preview} messaggi non mostrati "
+            f"(aumenta --preview o salva JSON per la lista completa).[/dim]"
+        )
+
+
+async def scrape_messages(
+    client: TelegramClient,
+    target: str,
+    keyword: str = None,
+    since: datetime = None,
+    until: datetime = None,
+    limit: int = 1000,
+    join_invite: bool = False,
+) -> list[dict]:
+    """Scrape messages with optional keyword/date filters."""
+    try:
+        entity = await resolve_entity(client, target, join_invite=join_invite)
+    except Exception as e:
+        console.print(f"[red] Failed to access {target}: {e}[/red]")
+        return []
+
+    messages: list[dict] = []
+    count = 0
+    scraped_at = datetime.utcnow().isoformat() + "Z"
+    kw = keyword.lower() if keyword else None
+
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        TextColumn("{task.completed}/{task.total}"),
+        console=console,
+    ) as progress:
+        task = progress.add_task(f" Scraping {target}...", total=limit)
+
+        try:
+            async for msg in client.iter_messages(entity, limit=None):
+                if count >= limit:
+                    break
+                if since and msg.date and msg.date.replace(tzinfo=None) < since:
+                    break
+                if until and msg.date and msg.date.replace(tzinfo=None) > until:
+                    continue
+
+                text = msg.message or ""
+                if kw and kw not in text.lower():
+                    continue
+
+                messages.append(
+                    {
+                        "message_id": msg.id,
+                        "source_target": target,
+                        "date": msg.date.isoformat() if msg.date else None,
+                        "sender_id": msg.sender_id,
+                        "sender_username": (
+                            getattr(msg.sender, "username", None) if msg.sender else None
+                        ),
+                        "text": text[:500] + ("..." if len(text) > 500 else ""),
+                        "views": getattr(msg, "views", 0) or 0,
+                        "forwards": getattr(msg, "forwards", 0) or 0,
+                        "is_forwarded": msg.forward is not None,
+                        "forward_info": _parse_forward(msg.forward),
+                        "media": _parse_media(msg.media),
+                        "has_media": msg.media is not None,
+                        "pinned": bool(getattr(msg, "pinned", False)),
+                        "scraped_at": scraped_at,
+                        "_raw_msg": msg,  # in-memory only for media downloads
+                    }
+                )
+                count += 1
+                progress.update(task, completed=count)
+                await asyncio.sleep(0.08)
+        except FloodWaitError as e:
+            console.print(f"[yellow] Rate limited. Waiting {e.seconds}s...[/yellow]")
+            await asyncio.sleep(e.seconds)
+
+    console.print(f"[green] Collected {len(messages)} messages from {target}[/green]")
+    return messages
