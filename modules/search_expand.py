@@ -31,10 +31,23 @@ from telethon.tl.types import Channel, InputMessagesFilterEmpty
 
 console = Console()
 
+# SearchPosts (channels.SearchPosts) needs Telegram Premium.
+# Probe once per process — never spam every cybercrime keyword.
+_SEARCH_POSTS_STATE: str | None = None  # None=unknown, "ok", "no_premium", "exhausted"
+
 TME_USER_RE = re.compile(
     r"(?:https?://)?(?:www\.)?(?:t\.me|telegram\.me)/(?:s/)?([A-Za-z][\w_]{3,})",
     re.I,
 )
+
+
+def search_posts_status() -> str | None:
+    return _SEARCH_POSTS_STATE
+
+
+def reset_search_posts_state() -> None:
+    global _SEARCH_POSTS_STATE
+    _SEARCH_POSTS_STATE = None
 
 
 async def enrich_about(client: TelegramClient, chat: Channel) -> str:
@@ -89,15 +102,35 @@ async def search_posts(
     hashtag: str | None = None,
     chat_row_fn,
 ) -> list[dict]:
-    """channels.SearchPosts — requires Premium; returns [] if unavailable."""
+    """channels.SearchPosts — Premium only. Free accounts: skip after one probe."""
+    global _SEARCH_POSTS_STATE
+
+    if _SEARCH_POSTS_STATE in ("no_premium", "exhausted"):
+        return []
+
     try:
         me = await client.get_input_entity("me")
         try:
             flood = await client(CheckSearchPostsFloodRequest(query=query[:100]))
             remains = getattr(flood, "remains", None)
             if remains is not None and remains <= 0:
-                console.print("[yellow] SearchPosts daily quota exhausted[/yellow]")
+                if _SEARCH_POSTS_STATE != "exhausted":
+                    console.print(
+                        "[yellow] SearchPosts: quota giornaliera esaurita "
+                        "(Premium). Continuo con API gratis.[/yellow]"
+                    )
+                _SEARCH_POSTS_STATE = "exhausted"
                 return []
+        except PremiumAccountRequiredError:
+            if _SEARCH_POSTS_STATE != "no_premium":
+                console.print(
+                    "[yellow] SearchPosts richiede Telegram Premium — "
+                    "disabilitato per questa run. "
+                    "Le API gratis (contacts.Search + SearchGlobal + hashtag + web) "
+                    "restano attive.[/yellow]"
+                )
+            _SEARCH_POSTS_STATE = "no_premium"
+            return []
         except Exception:
             pass
 
@@ -112,16 +145,32 @@ async def search_posts(
                 allow_paid_stars=None,
             )
         )
+        _SEARCH_POSTS_STATE = "ok"
     except PremiumAccountRequiredError:
-        console.print(
-            "[dim] SearchPosts skipped — Telegram Premium required[/dim]"
-        )
+        if _SEARCH_POSTS_STATE != "no_premium":
+            console.print(
+                "[yellow] SearchPosts richiede Telegram Premium — "
+                "disabilitato per questa run. "
+                "Le API gratis (contacts.Search + SearchGlobal + hashtag + web) "
+                "restano attive.[/yellow]"
+            )
+        _SEARCH_POSTS_STATE = "no_premium"
         return []
     except FloodWaitError as e:
         console.print(f"[yellow] FloodWait {e.seconds}s on SearchPosts('{query}')[/yellow]")
         await asyncio.sleep(min(e.seconds, 30))
         return []
     except Exception as e:
+        # Some clients raise RPCError with premium wording instead of typed error
+        msg = str(e).lower()
+        if "premium" in msg:
+            if _SEARCH_POSTS_STATE != "no_premium":
+                console.print(
+                    "[yellow] SearchPosts richiede Telegram Premium — "
+                    "disabilitato per questa run. API gratis attive.[/yellow]"
+                )
+            _SEARCH_POSTS_STATE = "no_premium"
+            return []
         console.print(f"[red] SearchPosts error: {type(e).__name__}: {e}[/red]")
         return []
 
@@ -160,8 +209,11 @@ async def search_hashtag_global(
             )
         )
     except FloodWaitError as e:
-        console.print(f"[yellow] FloodWait {e.seconds}s on hashtag '{q}'[/yellow]")
-        await asyncio.sleep(min(e.seconds, 20))
+        wait = min(int(e.seconds), 15)
+        console.print(
+            f"[yellow] FloodWait {e.seconds}s on hashtag '{q}' — sleep {wait}s[/yellow]"
+        )
+        await asyncio.sleep(wait)
         return []
     except Exception as e:
         console.print(f"[red] hashtag search error: {type(e).__name__}: {e}[/red]")
@@ -192,34 +244,230 @@ def _ddg_html_usernames(html: str) -> list[str]:
     return found
 
 
+_WEB_UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+)
+
+
+def expand_query_variants(query: str, *, max_variants: int = 8) -> list[str]:
+    """Generate Telegram-friendly query variants for deep / empty-hit recovery."""
+    q = (query or "").strip()
+    if not q:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def add(x: str):
+        x = re.sub(r"\s+", " ", (x or "").strip())
+        if not x or len(x) < 3:
+            return
+        k = x.lower()
+        if k in seen:
+            return
+        seen.add(k)
+        out.append(x)
+
+    add(q)
+    # joined / underscored forms (contacts.Search likes compact stems)
+    compact = re.sub(r"[^A-Za-z0-9_\u0400-\u04FF]+", "", q)
+    add(compact)
+    add(re.sub(r"\s+", "_", q.lower()))
+    add(re.sub(r"\s+", "", q.lower()))
+
+    stop = {
+        "telegram", "shop", "market", "sell", "vendor", "service", "channel",
+        "the", "and", "for", "with", "from", "news", "media", "watch",
+    }
+    toks = [
+        t for t in re.split(r"[\s\-_/]+", q.lower())
+        if len(t) >= 4 and t not in stop
+    ]
+    for t in toks[:5]:
+        add(t)
+    # pairwise bigrams from distinctive tokens
+    for i in range(len(toks) - 1):
+        add(f"{toks[i]} {toks[i+1]}")
+        if len(out) >= max_variants:
+            break
+
+    return out[:max_variants]
+
+
 async def search_web_tme(
     query: str,
     *,
     limit: int = 12,
 ) -> list[str]:
-    """DuckDuckGo HTML `site:t.me QUERY` → candidate @usernames."""
+    """Multi-engine `site:t.me QUERY` → candidate @usernames (best-effort)."""
+    import urllib.request
+
     q = f"site:t.me {query}"
-    url = f"https://html.duckduckgo.com/html/?q={quote_plus(q)}"
-    try:
-        import urllib.request
+    urls = [
+        f"https://html.duckduckgo.com/html/?q={quote_plus(q)}",
+        f"https://lite.duckduckgo.com/lite/?q={quote_plus(q)}",
+        f"https://www.bing.com/search?q={quote_plus(q)}",
+    ]
 
-        def _fetch() -> str:
-            req = urllib.request.Request(
-                url,
-                headers={
-                    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) PunkGram/0.3",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=12) as resp:
-                return resp.read().decode("utf-8", errors="ignore")
+    def _fetch(url: str) -> str:
+        req = urllib.request.Request(url, headers={"User-Agent": _WEB_UA})
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            return resp.read().decode("utf-8", errors="ignore")
 
-        html = await asyncio.to_thread(_fetch)
-    except Exception as e:
-        console.print(f"[dim] web search failed for '{query}': {type(e).__name__}[/dim]")
-        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    for url in urls:
+        try:
+            html = await asyncio.to_thread(_fetch, url)
+        except Exception:
+            continue
+        for u in _ddg_html_usernames(html):
+            k = u.lower()
+            if k in seen:
+                continue
+            seen.add(k)
+            found.append(u)
+            if len(found) >= limit:
+                return found
+        # Bing sometimes encodes links — decode percent paths
+        for m in re.finditer(r"t\.me(?:%2f|/)([A-Za-z][\w_]{3,})", html or "", re.I):
+            u = m.group(1)
+            k = u.lower()
+            if k in seen:
+                continue
+            seen.add(k)
+            found.append(u)
+            if len(found) >= limit:
+                return found
+    return found[:limit]
 
-    users = _ddg_html_usernames(html)
-    return users[:limit]
+
+async def probe_username_stems(
+    client: TelegramClient,
+    stems: Iterable[str],
+    *,
+    pack: str,
+    query: str,
+    chat_row_fn,
+    limit: int = 12,
+) -> list[dict]:
+    """Try resolve @stem / @stem_bot / compact forms — catches renamed public channels."""
+    cands: list[str] = []
+    seen: set[str] = set()
+    for raw in stems:
+        s = re.sub(r"[^A-Za-z0-9_]", "", (raw or "").strip())
+        if len(s) < 4:
+            continue
+        for form in (s, s.lower(), f"{s.lower()}_channel", f"{s.lower()}_bot"):
+            if form.lower() in seen or len(form) < 4:
+                continue
+            seen.add(form.lower())
+            cands.append(form)
+    hits = []
+    for u in cands[:limit]:
+        try:
+            ent = await client.get_entity(u)
+            if isinstance(ent, Channel):
+                hits.append(
+                    chat_row_fn(ent, pack=pack, query=query, source="username.probe")
+                )
+            await asyncio.sleep(0.15)
+        except FloodWaitError as e:
+            await asyncio.sleep(min(int(e.seconds), 10))
+            break
+        except Exception:
+            continue
+    return hits
+
+
+async def scan_dialogs_for_relevance(
+    client: TelegramClient,
+    *,
+    pack: str,
+    relevance_fn,
+    chat_row_fn,
+    limit: int = 80,
+) -> list[dict]:
+    """Score already-joined dialogs against pack relevance (local deep pivot)."""
+    hits = []
+    n = 0
+    async for dialog in client.iter_dialogs():
+        ent = dialog.entity
+        if not isinstance(ent, Channel):
+            continue
+        row = chat_row_fn(
+            ent, pack=pack, query=f"dialog:{pack}", source="dialogs.scan"
+        )
+        if relevance_fn(row, pack, query=None):
+            hits.append(row)
+        n += 1
+        if n >= limit:
+            break
+    return hits
+
+
+def pivot_queries_from_hits(
+    hits: list[dict],
+    *,
+    max_new: int = 10,
+    pack_tokens: list[str] | None = None,
+) -> list[str]:
+    """Extract secondary search seeds — prefer @usernames, then pack-relevant title tokens."""
+    out: list[str] = []
+    seen: set[str] = set()
+    pack_l = {t.lower() for t in (pack_tokens or []) if t}
+
+    def add(x: str):
+        x = (x or "").strip()
+        if len(x) < 4:
+            return
+        k = x.lower()
+        if k in seen:
+            return
+        if k in {
+            "https", "telegram", "group", "channel", "official", "chat",
+            "news", "shop", "market", "power", "game", "игра", "состояний",
+        }:
+            return
+        seen.add(k)
+        out.append(x)
+
+    def packish(blob: str) -> bool:
+        if not pack_l:
+            return True
+        b = (blob or "").lower()
+        return any(p in b for p in pack_l if len(p) >= 4)
+
+    def looks_random(u: str) -> bool:
+        # skip invite-like / keyboard-mash usernames
+        if len(u) >= 14 and re.fullmatch(r"[a-z0-9_]+", u.lower() or ""):
+            vowels = sum(1 for c in u.lower() if c in "aeiou")
+            if vowels / max(len(u), 1) < 0.25:
+                return True
+        return False
+
+    # 1) @usernames that themselves contain a pack token (high precision)
+    for h in hits:
+        u = (h.get("username") or "").strip()
+        if not u or looks_random(u):
+            continue
+        if pack_l and not packish(u):
+            continue
+        add(u)
+        if len(out) >= max_new:
+            return out[:max_new]
+
+    # 2) title tokens that overlap pack lexicon (stresser, killnet, …)
+    for h in hits:
+        title = h.get("title") or ""
+        for tok in re.findall(r"[A-Za-z][A-Za-z0-9_]{4,}|[\u0400-\u04FF]{4,}", title):
+            kl = tok.lower()
+            if pack_l and not any(p in kl or kl in p for p in pack_l):
+                continue
+            add(tok)
+            if len(out) >= max_new:
+                return out[:max_new]
+    return out[:max_new]
 
 
 async def resolve_web_usernames(

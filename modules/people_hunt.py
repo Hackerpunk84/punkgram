@@ -43,6 +43,8 @@ from telethon.tl.types import (
     ChatInvitePeek,
     MessageEntityMention,
     MessageEntityMentionName,
+    MessageEntityTextUrl,
+    MessageEntityUrl,
     User,
 )
 
@@ -281,7 +283,11 @@ async def hunt_contacts_search(client: TelegramClient, query: str, *, limit: int
     try:
         res = await client(SearchRequest(q=query.strip()[:100], limit=limit))
     except FloodWaitError as e:
-        await asyncio.sleep(e.seconds)
+        wait = min(int(e.seconds), 15)
+        console.print(
+            f"[yellow] FloodWait {e.seconds}s on contacts.Search('{query}') — sleep {wait}s[/yellow]"
+        )
+        await asyncio.sleep(wait)
         out["error"] = f"FloodWaitError({e.seconds}s)"
         return out
     except Exception as e:
@@ -305,6 +311,77 @@ async def hunt_contacts_search(client: TelegramClient, query: str, *, limit: int
     return out
 
 
+async def _resolve_username_resilient(
+    client: TelegramClient,
+    uname: str,
+    *,
+    source: str = "mention:@",
+) -> dict | None:
+    """Resolve @username via get_entity, fallback contacts.Search on FloodWait/fail.
+
+    ResolveUsername floods easily; contacts.Search often still works and returns
+    the same User (e.g. @marik_crow).
+    """
+    uname = (uname or "").lstrip("@").strip()
+    if len(uname) < 4:
+        return None
+
+    try:
+        ent = await client.get_entity(uname)
+        if isinstance(ent, User):
+            return _user_row(ent, source=source)
+        return {
+            "id": ent.id,
+            "username": getattr(ent, "username", None),
+            "title": getattr(ent, "title", None),
+            "type": type(ent).__name__,
+            "source": source,
+            "role": "channel/chat",
+        }
+    except FloodWaitError as e:
+        console.print(
+            f"[dim] ResolveUsername @{uname} FloodWait {e.seconds}s → "
+            f"fallback contacts.Search[/dim]"
+        )
+    except Exception:
+        pass
+
+    # Fallback: contacts.Search exact username match (does not use ResolveUsername)
+    try:
+        res = await client(SearchRequest(q=uname[:100], limit=15))
+        exact = None
+        for u in res.users or []:
+            if not isinstance(u, User):
+                continue
+            uu = (getattr(u, "username", None) or "").lower()
+            if uu == uname.lower():
+                exact = u
+                break
+        if exact is None:
+            # prefix match (TG sometimes returns close handles)
+            for u in res.users or []:
+                if not isinstance(u, User):
+                    continue
+                uu = (getattr(u, "username", None) or "").lower()
+                if uu.startswith(uname.lower()) or uname.lower().startswith(uu):
+                    exact = u
+                    break
+        if exact is not None:
+            row = _user_row(exact, source=f"{source}+contacts_fallback")
+            return row
+    except FloodWaitError as e:
+        await asyncio.sleep(min(int(e.seconds), 10))
+    except Exception:
+        pass
+    return None
+
+
+_TME_USER = re.compile(
+    r"(?:https?://)?(?:t\.me|telegram\.me)/([A-Za-z][\w_]{3,})",
+    re.I,
+)
+
+
 async def hunt_mentions_from_channel(
     client: TelegramClient,
     entity,
@@ -314,7 +391,6 @@ async def hunt_mentions_from_channel(
 ) -> dict:
     """Extract @mentions / mention_id from about + recent posts, resolve entities."""
     out = {"raw": [], "resolved": [], "errors": []}
-    texts = [about or ""]
     mention_ids: set[int] = set()
     usernames: set[str] = set()
 
@@ -328,20 +404,40 @@ async def hunt_mentions_from_channel(
     async for msg in client.iter_messages(entity, limit=message_limit):
         count += 1
         text = msg.message or ""
-        texts.append(text)
         for m in AT_RE.finditer(text):
+            tok = m.group(1)
+            # only clean latin handles (drop UTF-16 slice garbage / cyrillic tails)
+            if re.fullmatch(r"[A-Za-z][\w]{3,31}", tok or ""):
+                usernames.add(tok)
+        for m in _TME_USER.finditer(text):
             usernames.add(m.group(1))
-        if msg.entities:
-            for ent in msg.entities:
+        # Prefer Telethon helper — MessageEntity offsets are UTF-16, not Python index
+        try:
+            for ent, txt in msg.get_entities_text():
                 if isinstance(ent, MessageEntityMention):
-                    token = text[ent.offset : ent.offset + ent.length].lstrip("@")
-                    if token:
+                    token = (txt or "").lstrip("@").strip()
+                    if re.fullmatch(r"[A-Za-z][\w]{3,31}", token or ""):
                         usernames.add(token)
                 elif isinstance(ent, MessageEntityMentionName):
                     mention_ids.add(ent.user_id)
+                elif isinstance(ent, MessageEntityTextUrl):
+                    url = getattr(ent, "url", None) or ""
+                    m = _TME_USER.search(url)
+                    if m:
+                        usernames.add(m.group(1))
+                elif isinstance(ent, MessageEntityUrl):
+                    m = _TME_USER.search(txt or "")
+                    if m:
+                        usernames.add(m.group(1))
+        except Exception:
+            # fallback naive slice (may be wrong on emoji-heavy posts)
+            if msg.entities:
+                for ent in msg.entities:
+                    if isinstance(ent, MessageEntityMentionName):
+                        mention_ids.add(ent.user_id)
         if getattr(msg, "via_bot_id", None):
             mention_ids.add(msg.via_bot_id)
-        await asyncio.sleep(0.03)
+        await asyncio.sleep(0.02)
 
     out["raw"] = {
         "messages_scanned": count,
@@ -349,34 +445,29 @@ async def hunt_mentions_from_channel(
         "mention_ids": sorted(mention_ids),
     }
 
-    for uname in sorted(usernames)[:40]:
-        try:
-            ent = await client.get_entity(uname)
-            if isinstance(ent, User):
-                out["resolved"].append(_user_row(ent, source="mention:@"))
-            else:
-                out["resolved"].append(
-                    {
-                        "id": ent.id,
-                        "username": getattr(ent, "username", None),
-                        "title": getattr(ent, "title", None),
-                        "type": type(ent).__name__,
-                        "source": "mention:@",
-                        "role": "channel/chat",
-                    }
-                )
-        except Exception as e:
-            out["errors"].append({"username": uname, "error": f"{type(e).__name__}: {e}"})
-        await asyncio.sleep(0.15)
+    for uname in sorted(usernames)[:50]:
+        row = await _resolve_username_resilient(client, uname, source="mention:@")
+        if row:
+            out["resolved"].append(row)
+        else:
+            out["errors"].append(
+                {"username": uname, "error": "unresolved (FloodWait/ResolveUsername)"}
+            )
+        await asyncio.sleep(0.12)
 
     for uid in sorted(mention_ids)[:40]:
         try:
             ent = await client.get_entity(uid)
             if isinstance(ent, User):
                 out["resolved"].append(_user_row(ent, source="mention_id"))
+        except FloodWaitError as e:
+            out["errors"].append(
+                {"user_id": uid, "error": f"FloodWaitError({e.seconds}s)"}
+            )
+            await asyncio.sleep(min(int(e.seconds), 10))
         except Exception as e:
             out["errors"].append({"user_id": uid, "error": f"{type(e).__name__}: {e}"})
-        await asyncio.sleep(0.15)
+        await asyncio.sleep(0.12)
 
     return out
 
@@ -504,12 +595,23 @@ def _title_tokens(title: str, about: str) -> list[str]:
     for t in re.findall(r"[A-Za-z][A-Za-z0-9_]{3,}", title or ""):
         add(t, bonus=4)
 
+    # Compact brand: NoName057(16)🇷🇺 → NoName05716 (critical for contacts.Search)
+    compact = re.sub(r"[^A-Za-z0-9_]", "", title or "")
+    if compact:
+        add(compact, bonus=7)
+        # lowercase variant sometimes ranks differently in TG search
+        if compact != compact.lower():
+            add(compact.lower(), bonus=6)
+
+    # Merge letter-run + paren digits: NoName057 + (16) → already in compact;
+    # also keep letter+digit prefix alone (NoName057) via findall above.
+
     # Remaining about tokens only if distinctive
     for t in re.findall(r"[A-Za-z][A-Za-z0-9_]{4,}", about or ""):
         add(t, bonus=0)
 
     scored.sort(key=lambda x: (-x[0], -len(x[1])))
-    return [t for _, t in scored[:8]]
+    return [t for _, t in scored[:10]]
 
 
 async def gather_people_hunt(
@@ -654,14 +756,29 @@ async def gather_people_hunt(
     console.print("[cyan][5/6] contacts.Search su token titolo/about...[/cyan]")
     title = report["channel"].get("title") or ""
     tokens = _title_tokens(title, about)
-    # Target string extras only if distinctive (digits / underscore / *bot)
+    # Target string extras: chunks + compact (NoName057(16)🇷🇺 → NoName05716)
     for extra in re.findall(r"[A-Za-z][A-Za-z0-9_]{3,}", target):
         low = extra.lower()
         if low in _STOP_TOKENS or low in {t.lower() for t in tokens}:
             continue
         if any(c.isdigit() for c in extra) or "_" in extra or low.endswith("bot"):
             tokens.append(extra)
-    tokens = tokens[:6]
+    compact_target = re.sub(r"[^A-Za-z0-9_]", "", target or "")
+    if compact_target and len(compact_target) >= 5:
+        if compact_target.lower() not in {t.lower() for t in tokens}:
+            tokens.insert(0, compact_target)
+    # Prefer brand-compact queries first (find impersonator / satellite accounts)
+    def _tok_rank(t: str) -> tuple:
+        low = t.lower()
+        brand = 0
+        if any(c.isdigit() for c in t) and re.search(r"[A-Za-z]", t):
+            brand += 2
+        if low.endswith("bot"):
+            brand += 1
+        return (-brand, -len(t), low)
+
+    tokens = sorted(dict.fromkeys(tokens), key=_tok_rank)[:8]
+    console.print(f"[dim]  tokens → {', '.join(tokens)}[/dim]")
     for tok in tokens:
         cs = await hunt_contacts_search(client, tok, limit=15)
         report["contacts_searches"].append(cs)

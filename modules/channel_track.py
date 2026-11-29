@@ -359,26 +359,30 @@ async def resolve_tracked(
     for uname in unames:
         try:
             ent = await client.get_entity(uname)
-            if getattr(ent, "id", None) == channel_id or True:
-                # Accept even if id differs only when title/about match strongly
-                brief = _entity_brief(ent)
-                if getattr(ent, "id", None) == channel_id:
-                    result["status"] = "found"
-                    result["method"] = f"username:{uname}"
-                    result["entity"] = brief
-                    result["attempts"].append({"method": f"username:{uname}", "ok": True})
-                    await _refresh_from_entity(
-                        client, ent, fp.get("labels") or [], source="reresolve_username"
-                    )
-                    return result
-                # id mismatch → still record as candidate
-                result["attempts"].append(
-                    {
-                        "method": f"username:{uname}",
-                        "ok": False,
-                        "error": f"id mismatch got={getattr(ent,'id',None)}",
-                        "candidate": brief,
-                    }
+            brief = _entity_brief(ent)
+            if getattr(ent, "id", None) == channel_id:
+                result["status"] = "found"
+                result["method"] = f"username:{uname}"
+                result["entity"] = brief
+                result["attempts"].append({"method": f"username:{uname}", "ok": True})
+                await _refresh_from_entity(
+                    client, ent, fp.get("labels") or [], source="reresolve_username"
+                )
+                return result
+            # id mismatch → candidate only if title overlaps
+            score = _score_candidate(ent, fp) if isinstance(ent, Channel) else 0
+            result["attempts"].append(
+                {
+                    "method": f"username:{uname}",
+                    "ok": False,
+                    "error": f"id mismatch got={getattr(ent,'id',None)} score={score}",
+                    "candidate": {**brief, "score": score},
+                }
+            )
+            if score >= 8 and isinstance(ent, Channel):
+                candidates_early = result.setdefault("candidates", [])
+                candidates_early.append(
+                    {**brief, "score": score, "via": f"username:{uname}"}
                 )
         except Exception as e:
             result["attempts"].append(
@@ -390,25 +394,56 @@ async def resolve_tracked(
             )
         await asyncio.sleep(0.2)
 
-    # 3) contacts.Search on title tokens
+    # 3) contacts.Search — prefer full title, then distinctive tokens (len>=5)
+    # NEVER accept a hit unless id matches or score is a hard title/username match.
     title = fp.get("title") or ""
-    tokens = re.findall(r"[A-Za-z0-9_]{4,}", title)
-    tokens = tokens[:4] or ([title[:40]] if title else [])
-    candidates: list[dict] = []
+    tokens: list[str] = []
+    if title.strip():
+        tokens.append(title.strip()[:80])
+    tokens.extend(re.findall(r"[A-Za-z0-9_]{5,}", title))
+    # de-dupe preserve order
+    seen_tok: set[str] = set()
+    uniq_toks = []
+    for t in tokens:
+        k = t.lower()
+        if k in seen_tok:
+            continue
+        seen_tok.add(k)
+        uniq_toks.append(t)
+    tokens = uniq_toks[:5]
+
+    candidates: list[dict] = list(result.get("candidates") or [])
+
+    def _consider(c: Channel, via: str) -> bool:
+        """Return True if this is a hard match (found). Soft hits go to candidates only."""
+        score = _score_candidate(c, fp)
+        brief = {**_entity_brief(c), "score": score, "via": via}
+        if score <= 0:
+            return False
+        candidates.append(brief)
+        # Hard accept: exact id OR exact username OR exact title_norm
+        if getattr(c, "id", None) == channel_id:
+            return True
+        if score >= 18:  # username exact (10) + title exact (8) or id
+            return True
+        return False
+
     for tok in tokens:
         try:
             res = await client(SearchRequest(q=tok[:100], limit=20))
             for c in res.chats or []:
                 if not isinstance(c, Channel):
                     continue
-                score = _score_candidate(c, fp)
-                candidates.append({**_entity_brief(c), "score": score, "via": f"search:{tok}"})
-                if getattr(c, "id", None) == channel_id or score >= 8:
+                if _consider(c, f"search:{tok}"):
                     result["status"] = "found"
                     result["method"] = f"contacts_search:{tok}"
                     result["entity"] = _entity_brief(c)
                     result["attempts"].append(
-                        {"method": f"contacts_search:{tok}", "ok": True, "score": score}
+                        {
+                            "method": f"contacts_search:{tok}",
+                            "ok": True,
+                            "score": _score_candidate(c, fp),
+                        }
                     )
                     await _refresh_from_entity(
                         client, c, fp.get("labels") or [], source="reresolve_search"
@@ -424,16 +459,21 @@ async def resolve_tracked(
             )
         await asyncio.sleep(0.35)
 
-    # 4) SearchGlobal on unique content snippets from raw fingerprint
+    # 4) SearchGlobal on distinctive content snippets (skip generic/short noise)
     raw = fp.get("raw") or {}
     snippets = raw.get("content_snippets") or []
+    title_keys = set(re.findall(r"[A-Za-z0-9_]{5,}", (fp.get("title") or "").lower()))
     for snip in snippets[:3]:
         q = re.sub(r"\s+", " ", snip).strip()[:80]
-        if len(q) < 20:
+        if len(q) < 28:
             continue
+        # skip snippets that don't share a distinctive token with the title
+        snip_keys = set(re.findall(r"[A-Za-z0-9_]{5,}", q.lower()))
+        if title_keys and not (title_keys & snip_keys):
+            # still allow if snippet is long and unique-ish
+            if len(q) < 50:
+                continue
         try:
-            # Telethon high-level: client.iter_messages with search across chats is limited;
-            # use SearchGlobalRequest
             res = await client(
                 SearchGlobalRequest(
                     q=q,
@@ -449,14 +489,16 @@ async def resolve_tracked(
             for c in res.chats or []:
                 if not isinstance(c, Channel):
                     continue
-                score = _score_candidate(c, fp)
-                candidates.append({**_entity_brief(c), "score": score, "via": "search_global"})
-                if getattr(c, "id", None) == channel_id or score >= 8:
+                if _consider(c, "search_global"):
                     result["status"] = "found"
                     result["method"] = "search_global_snippet"
                     result["entity"] = _entity_brief(c)
                     result["attempts"].append(
-                        {"method": "search_global_snippet", "ok": True, "score": score}
+                        {
+                            "method": "search_global_snippet",
+                            "ok": True,
+                            "score": _score_candidate(c, fp),
+                        }
                     )
                     await _refresh_from_entity(
                         client, c, fp.get("labels") or [], source="reresolve_global"
@@ -472,13 +514,32 @@ async def resolve_tracked(
             )
         await asyncio.sleep(0.5)
 
-    # Best candidate by score
+    # Soft candidates only — never promote unrelated Search noise to "probable"
+    # unless title shares a distinctive token with the fingerprint title.
     candidates.sort(key=lambda x: -x.get("score", 0))
-    result["candidates"] = candidates[:10]
-    if candidates and candidates[0].get("score", 0) >= 5:
+    filtered = []
+    for c in candidates:
+        ct = _norm(c.get("title"))
+        tnorm = fp.get("title_norm") or _norm(fp.get("title"))
+        if not ct or not tnorm:
+            continue
+        a, b = set(ct.split()), set(tnorm.split())
+        # require overlapping meaningful tokens (len>=4)
+        a = {x for x in a if len(x) >= 4}
+        b = {x for x in b if len(x) >= 4}
+        if a & b and c.get("score", 0) >= 8:
+            filtered.append(c)
+    result["candidates"] = filtered[:10]
+    if filtered and filtered[0].get("score", 0) >= 12:
         result["status"] = "probable"
         result["method"] = "best_score"
-        result["entity"] = candidates[0]
+        result["entity"] = filtered[0]
+    elif not filtered:
+        result["notes"] = [
+            "Nessun candidato affidabile. Telegram Search è fuzzy: "
+            "i risultati rumorosi (cybersec/unrelated) sono stati scartati. "
+            "Se stai cercando NoName, usa l'ID salvato o un @username ancora valido."
+        ]
     return result
 
 
@@ -494,6 +555,7 @@ def _entity_brief(ent) -> dict:
 
 
 def _score_candidate(channel: Channel, fp: dict) -> int:
+    """Strict scoring — broadcast-flag alone must NOT promote unrelated channels."""
     score = 0
     if getattr(channel, "id", None) == fp.get("channel_id"):
         return 100
@@ -507,13 +569,96 @@ def _score_candidate(channel: Channel, fp: dict) -> int:
             score += 8
         elif tnorm in title or title in tnorm:
             score += 4
-        # token overlap
-        a, b = set(title.split()), set(tnorm.split())
-        if a and b and len(a & b) >= 2:
-            score += 3
+        a = {x for x in title.split() if len(x) >= 4}
+        b = {x for x in tnorm.split() if len(x) >= 4}
+        overlap = a & b
+        if len(overlap) >= 2:
+            score += 5
+        elif len(overlap) == 1:
+            score += 2
+    # tiny bonus only — never enough alone to pass thresholds
     if bool(getattr(channel, "broadcast", False)) == bool(fp.get("broadcast")):
         score += 1
     return score
+
+
+# Titles/about that are clearly NOT illicit pack hits (polluted cybercrime fingerprints)
+_NOISE_FP_MARKERS = (
+    "cyber security news",
+    "cybersecurity news",
+    "cybersecurity & privacy",
+    "cybersecurity | privacy",
+    "infosec news",
+    "bug bounty",
+    "tryhackme",
+    "hackthebox",
+    "be cyber aware",
+    "privacy - news",
+)
+
+# Never purge operator / intentionally tracked brand channels
+_PURGE_KEEP_MARKERS = (
+    "hackerpunk",
+    "punkgram",
+    "team1914",
+    "noname057",
+)
+
+
+async def purge_polluted_fingerprints() -> dict:
+    """Remove cybercrime-labeled fingerprints that are clearly cybersec-news noise.
+
+    Early cybercrime runs (pre-relevance filter) saved Cyber Security News channels
+    with labels like drugs/weapons — they then appear in TRACK list next to NoName.
+    """
+    await ensure_track_tables()
+    removed = []
+    kept = 0
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        rows = await db.execute_fetchall("SELECT * FROM channel_fingerprints")
+        for r in rows:
+            labels = json.loads(r["labels"] or "[]")
+            blob = f"{r['title'] or ''} {r['about'] or ''} {r['username'] or ''}".lower()
+            if any(k in blob for k in _PURGE_KEEP_MARKERS):
+                kept += 1
+                continue
+            is_pack_label = any(
+                str(x).lower() in {
+                    "cybercrime", "drugs", "weapons", "documents", "terrorism",
+                    "ransomware", "stealers", "carding", "ddos", "leaks", "malware",
+                    "hacktivism", "crypto", "fraud", "counterfeit", "access",
+                }
+                for x in labels
+            )
+            looks_news = any(m in blob for m in _NOISE_FP_MARKERS)
+            # also: title literally "Cyber Security News" / variants
+            title_l = (r["title"] or "").lower()
+            if "cyber security news" in title_l or "cybersecurity news" in title_l:
+                looks_news = True
+            if is_pack_label and looks_news:
+                cid = r["channel_id"]
+                await db.execute(
+                    "DELETE FROM channel_fingerprints WHERE channel_id=?", (cid,)
+                )
+                await db.execute(
+                    "DELETE FROM channel_sightings WHERE channel_id=?", (cid,)
+                )
+                await db.execute(
+                    "DELETE FROM channel_username_history WHERE channel_id=?", (cid,)
+                )
+                removed.append(
+                    {
+                        "channel_id": cid,
+                        "title": r["title"],
+                        "username": r["username"],
+                        "labels": labels,
+                    }
+                )
+            else:
+                kept += 1
+        await db.commit()
+    return {"removed": removed, "kept": kept}
 
 
 async def _refresh_from_entity(client, ent, labels, *, source: str):
@@ -572,22 +717,30 @@ def display_track_list(rows: list[dict]):
 
 def display_resolve(result: dict):
     st = result.get("status")
-    color = {"found": "green", "probable": "yellow", "not_found": "red"}.get(st, "white")
+    color = {"found": "green", "probable": "yellow", "not_found": "red", "unknown": "red"}.get(
+        st, "white"
+    )
     console.print(
         Panel(
             f"[{color}]status={st}[/{color}]  method={result.get('method')}\n"
             f"channel_id={result.get('channel_id')}\n"
+            f"fingerprint={result.get('fingerprint')}\n"
             f"entity={result.get('entity')}",
             title="Re-resolve",
             border_style=color,
         )
     )
+    for n in result.get("notes") or []:
+        console.print(f"[yellow]• {n}[/yellow]")
     for a in result.get("attempts") or []:
         mark = "✔" if a.get("ok") else "✖"
         console.print(f"  {mark} {a.get('method')}  {a.get('error') or ''}")
     cands = result.get("candidates") or []
     if cands:
-        ct = Table(title="Candidates", box=box.ROUNDED)
+        ct = Table(
+            title="Candidates (solo overlap titolo — noise scartato)",
+            box=box.ROUNDED,
+        )
         ct.add_column("Score", justify="right")
         ct.add_column("ID", style="cyan")
         ct.add_column("Username", style="green")
@@ -602,3 +755,9 @@ def display_resolve(result: dict):
                 str(c.get("via") or "-"),
             )
         console.print(ct)
+    elif st in ("not_found", "unknown"):
+        console.print(
+            "[dim]Nessun candidato con overlap sul titolo del fingerprint. "
+            "Se in lista vedi label drugs/weapons su canali CyberSec: "
+            "erano falsi positivi cybercrime — usa track list dopo purge.[/dim]"
+        )

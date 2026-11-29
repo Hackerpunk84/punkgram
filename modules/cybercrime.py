@@ -10,6 +10,7 @@ then optionally fingerprints them for long-term tracking (channel_track).
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import datetime
 
 from rich.console import Console
@@ -139,26 +140,27 @@ KEYWORD_PACKS: dict[str, list[str]] = {
         "crypto scam panel",
     ],
     # --- narcotics ---
-    # Avoid vague queries ("plug telegram", bare "drop") — Telegram returns cybersec noise.
+    # NOTE: Telegram heavily suppresses classic drug keywords in public search
+    # (cocaine/mdma/weed shop → 0 hits). Prefer terms that still surface + web OSINT.
     "drugs": [
-        "cocaine shop",
-        "cocaine vendor",
-        "mdma shop",
-        "mdma vendor",
-        "cannabis delivery",
-        "weed shop telegram",
-        "narcotics market",
-        "ketamine shop",
-        "heroin vendor",
-        "drug market darknet",
-        "narcotic shop",
-        "lsd shop telegram",
-        # multilingual surface (Telegram EU/CIS)
-        "наркотики магазин",
-        "кокаин купить",
-        "мефедрон магазин",
-        "cannabis shop",
-        "weed delivery",
+        "psychedelic shop",
+        "psychedelics",
+        "psychedelic",
+        "narco shop",
+        "thc shop",
+        "dmt shop",
+        "magic mushrooms",
+        "shroom shop",
+        "cannabis community",
+        "medical cannabis",
+        "cbd thc",
+        "xanax shop",
+        "pharma shop telegram",
+        # CIS slang surface (when not suppressed)
+        "закладки магазин",
+        "меф магазин",
+        "соль магазин",
+        "аптека закладки",
     ],
     # --- weapons ---
     "weapons": [
@@ -184,16 +186,22 @@ KEYWORD_PACKS: dict[str, list[str]] = {
         "document forgery",
         "clone id telegram",
     ],
-    # --- terrorism / extremism recruitment & propaganda (OSINT surface) ---
+    # --- terrorism / extremism (OSINT surface) ---
+    # Academic phrases ("terrorist propaganda") return 0 on free search.
+    # Use terms that still resolve on contacts.Search / SearchGlobal.
     "terrorism": [
-        "terrorist propaganda",
-        "extremist channel",
-        "jihadist media",
-        "terror recruitment",
-        "bomb making channel",
-        "extremist manifesto",
-        "violent extremism",
-        "terror cell telegram",
+        "terror news",
+        "terror realm",
+        "isis watch",
+        "isis",
+        "pro isis",
+        "pro-isis",
+        "islamic state",
+        "daesh media",
+        "jihad media",
+        "extremist media",
+        "terror channel",
+        "mujahideen",
     ],
     # --- fraud / other illicit ---
     "fraud": [
@@ -383,8 +391,10 @@ PACK_RELEVANCE: dict[str, list[str]] = {
         "drug", "drugs", "cocaine", "coke", "mdma", "ecstasy", "cannabis", "weed",
         "marijuana", "ganja", "heroin", "ketamine", "keta", "lsd", "narcotic",
         "narcotics", "opioid", "fentanyl", "meth", "amphetamine", "hashish",
-        "psychedelic", "shroom", "mushroom", "xanax", "oxycontin", "street pharma",
-        "мефедрон", "кокаин", "наркот", "гашиш", "амфетамин",
+        "psychedelic", "psychedelics", "shroom", "mushroom", "xanax", "oxycontin",
+        "street pharma", "thc", "dmt", "narco", "narcos", "cartel", "закладк",
+        "мефедрон", "меф", "кокаин", "наркот", "гашиш", "амфетамин", "соль ",
+        "blotter", "edibles", "kush", "skunk",
     ],
     "weapons": [
         "gun shop", "guns shop", "weapon", "weapons", "firearm", "ammunition",
@@ -398,8 +408,9 @@ PACK_RELEVANCE: dict[str, list[str]] = {
         "fake dl", "id template", "passport scan", "fake papers",
     ],
     "terrorism": [
-        "terror", "terrorist", "jihad", "extremist", "extremism", "isis",
-        "daesh", "bomb", "martyr", "radical", "mujahid", "caliphate",
+        "terror", "terrorist", "jihad", "jihadist", "extremist", "extremism",
+        "isis", "daesh", "bomb", "martyr", "radical", "mujahid", "mujahideen",
+        "caliphate", "islamic state", "шахид", "pro-isis", "pro isis",
     ],
     "fraud": [
         "phishing", "scam", "otp bot", "sim swap", "bec", "fullz", "log sell",
@@ -418,6 +429,9 @@ PACK_NOISE: dict[str, list[str]] = {
         "cybersec", "cybersecurity", "infosec", "bug bounty", "tryhackme",
         "hackthebox", "oscp", "ethical hack", "dfir", "corso cyber",
         "security news", "malware analysis",
+        # brand collisions on short tokens (dmt/thc)
+        "table tennis", "pedal shop", "guitar", "tuning shop", "одежды",
+        "psytrance", "trance music",
     ],
     "weapons": [
         "csgo", "cs2", "counter-strike", "valorant", "warzone", "cod ",
@@ -432,6 +446,7 @@ PACK_NOISE: dict[str, list[str]] = {
     "terrorism": [
         "counter terror", "counterterrorism", "anti-terror", "news agency",
         "cybersec", "infosec", "documentary",
+        "vip signal", "gold vip", "trading signal", "magarotto",
     ],
     "crypto": [
         "price alert", "trading signal", "binance official", "coinbase learn",
@@ -492,21 +507,44 @@ def _blob(ch: dict) -> str:
     ).lower()
 
 
+# 3-letter tokens that are distinctive for packs (normally filtered as too short)
+_SHORT_KEEP = {
+    "thc", "dmt", "lsd", "cvv", "iab", "otp", "bec", "xmr", "btc",
+    "isis", "меф",
+}
+
+# stopwords / generic marketplace words
+_TOKEN_STOP = {
+    "telegram", "shop", "market", "sell", "vendor", "service", "channel",
+    "the", "and", "for", "with", "ammo", "guns", "fake", "free", "news",
+    "from", "this", "that", "into", "watch", "media", "pro",
+}
+
+
 def _query_tokens(query: str | None) -> list[str]:
     if not query:
         return []
-    # significant tokens only (skip short/generic words that cause FPs: ammo→ammonia)
-    stop = {
-        "telegram", "shop", "market", "sell", "vendor", "service", "channel",
-        "the", "and", "for", "with", "ammo", "guns", "fake", "free", "news",
-    }
     out = []
-    for t in query.lower().replace("-", " ").split():
-        t = t.strip()
-        if len(t) < 5 or t in stop:
+    for t in query.lower().replace("-", " ").replace("_", " ").split():
+        t = re.sub(r"[^\w]+", "", t, flags=re.UNICODE).lower()
+        if not t or t in _TOKEN_STOP:
+            continue
+        if len(t) < 3:
+            continue
+        if len(t) == 3 and t not in _SHORT_KEEP:
             continue
         out.append(t)
     return out
+
+
+def _token_in_text(tok: str, text: str) -> bool:
+    """Substring match; short tokens must start an alnum run (thcshop, isis_x)."""
+    if not tok:
+        return False
+    if len(tok) >= 4:
+        return tok in text
+    # (?<!\w)thc matches "thc shop" and "thcshop", not "xxxthc"
+    return bool(re.search(rf"(?<!\w){re.escape(tok)}", text))
 
 
 def is_relevant_hit(ch: dict, pack: str, query: str | None = None) -> bool:
@@ -529,12 +567,24 @@ def is_relevant_hit(ch: dict, pack: str, query: str | None = None) -> bool:
             if n in text:
                 return False
 
-    must = list(PACK_RELEVANCE.get(pack) or [])
-    # Also accept if distinctive query tokens appear in title/@ (e.g. lockbit)
-    must.extend(_query_tokens(query))
-    if not must:
-        return True
-    return any(tok in text for tok in must)
+    pack_must = list(PACK_RELEVANCE.get(pack) or [])
+    q_toks = _query_tokens(query)
+
+    # Pack with relevance lexicon: require at least one pack token.
+    # Query tokens alone must NOT keep hits (avoids deep-pivot FPs like "Power"/"Игра").
+    # Exception: long brand-like query tokens (≥6) that also appear in pack lexicon
+    # or match title when pack token already present — handled by pack_must first.
+    if pack_must:
+        if any(_token_in_text(tok, text) for tok in pack_must):
+            return True
+        # Allow exact pack-brand queries even if listed only via query (e.g. custom overlap)
+        brand = [t for t in q_toks if len(t) >= 6 and t in {x.replace(" ", "") for x in pack_must}]
+        return any(_token_in_text(tok, text) for tok in brand)
+
+    # custom / unknown pack → query tokens or accept
+    if q_toks:
+        return any(_token_in_text(tok, text) for tok in q_toks)
+    return True
 
 
 async def search_contacts(
@@ -547,8 +597,12 @@ async def search_contacts(
     try:
         res = await client(SearchRequest(q=query[:100], limit=limit))
     except FloodWaitError as e:
-        console.print(f"[yellow] FloodWait {e.seconds}s on contacts.Search('{query}')[/yellow]")
-        await asyncio.sleep(e.seconds)
+        wait = min(int(e.seconds), 20)
+        console.print(
+            f"[yellow] FloodWait {e.seconds}s on contacts.Search('{query}') "
+            f"— sleep {wait}s[/yellow]"
+        )
+        await asyncio.sleep(wait)
         return []
     except Exception as e:
         console.print(f"[red] contacts.Search error: {type(e).__name__}: {e}[/red]")
@@ -583,8 +637,12 @@ async def search_global(
             )
         )
     except FloodWaitError as e:
-        console.print(f"[yellow] FloodWait {e.seconds}s on SearchGlobal('{query}')[/yellow]")
-        await asyncio.sleep(e.seconds)
+        wait = min(int(e.seconds), 20)
+        console.print(
+            f"[yellow] FloodWait {e.seconds}s on SearchGlobal('{query}') "
+            f"— sleep {wait}s[/yellow]"
+        )
+        await asyncio.sleep(wait)
         return []
     except Exception as e:
         console.print(f"[red] SearchGlobal error: {type(e).__name__}: {e}[/red]")
@@ -607,6 +665,7 @@ async def discover_cybercrime(
     use_hashtag: bool = True,
     use_web: bool = True,
     use_about: bool = True,
+    deep: bool = False,
     limit_per_query: int = 15,
     max_queries: int | None = None,
     fingerprint: bool = True,
@@ -618,6 +677,7 @@ async def discover_cybercrime(
     Surfaces:
       contacts.Search · messages.SearchGlobal · #hashtag · SearchPosts (Premium)
       · web site:t.me · GetFullChannel about enrichment
+      · deep: query variants · username probe · dialog scan · pivot seeds
     """
     from modules.channel_track import build_fingerprint, save_fingerprint
     from modules import search_expand as sx
@@ -632,6 +692,7 @@ async def discover_cybercrime(
     report = {
         "scraped_at": scraped_at,
         "pack": pack,
+        "deep": deep,
         "queries_run": [],
         "channels": [],
         "fingerprinted": [],
@@ -642,6 +703,10 @@ async def discover_cybercrime(
             "hashtag": use_hashtag,
             "web.site:t.me": use_web,
             "GetFullChannel.about": use_about,
+            "deep.variants": deep,
+            "deep.username_probe": deep,
+            "deep.dialogs_scan": deep,
+            "deep.pivot": deep,
         },
         "notes": [
             "Authorized threat-intel / lab OSINT only.",
@@ -651,9 +716,27 @@ async def discover_cybercrime(
         ],
         "filtered_noise": 0,
     }
+    if deep:
+        report["notes"].append(
+            "DEEP mode: varianti query su miss, username probe, scan dialog, pivot dai hit."
+        )
 
     by_id: dict[int, dict] = {}
     noise = 0
+    raw_total = 0
+    free_sources_hit = 0
+    ran_keys: set[str] = set()
+
+    # Free path is always on. SearchPosts is optional Premium — probe at most once.
+    sx.reset_search_posts_state()
+    console.print(
+        "[dim] API gratis: contacts.Search + SearchGlobal"
+        + (" + hashtag" if use_hashtag else "")
+        + (" + web site:t.me" if use_web else "")
+        + (" · SearchPosts=auto (Premium se disponibile)" if use_posts else "")
+        + (" · DEEP=on" if deep else "")
+        + "[/dim]"
+    )
 
     def _ingest(hits: list[dict], pname: str, q: str) -> tuple[int, int]:
         nonlocal noise
@@ -683,66 +766,173 @@ async def discover_cybercrime(
                     by_id[cid].setdefault("sources", []).append(src)
         return kept, local_noise
 
-    for i, (pname, q) in enumerate(queries, 1):
-        console.print(f"[cyan][{i}/{len(queries)}] Search[/cyan] pack={pname}  q='{q}'")
+    async def _run_one(pname: str, q: str, *, tag: str = "Search") -> dict:
+        nonlocal raw_total, free_sources_hit
+        key = f"{pname}|{q.lower()}"
+        if key in ran_keys:
+            return {"skipped": True, "hits_kept": 0}
+        ran_keys.add(key)
+
+        console.print(f"[cyan][{tag}][/cyan] pack={pname}  q='{q}'")
+        # Deep secondary passes: contacts(+global) only — avoid FloodWait storms
+        secondary = str(tag).startswith("deep-")
         hits = await search_contacts(client, q, pack=pname, limit=limit_per_query)
+        n_contacts = len(hits)
+        n_global = n_hash = n_posts = n_web = n_probe = 0
+
         if use_global:
-            hits.extend(
-                await search_global(client, q, pack=pname, limit=limit_per_query)
-            )
-        if use_hashtag:
-            # first distinctive token as hashtag
+            g = await search_global(client, q, pack=pname, limit=limit_per_query)
+            n_global = len(g)
+            hits.extend(g)
+        if use_hashtag and not secondary:
             toks = _query_tokens(q) or [t for t in q.split() if len(t) >= 4][:1]
             if toks:
-                hits.extend(
-                    await sx.search_hashtag_global(
-                        client,
-                        toks[0],
-                        pack=pname,
-                        limit=max(8, limit_per_query // 2),
-                        chat_row_fn=_chat_row,
-                    )
-                )
-        if use_posts:
-            hits.extend(
-                await sx.search_posts(
+                hhits = await sx.search_hashtag_global(
                     client,
-                    q,
+                    toks[0],
                     pack=pname,
-                    limit=limit_per_query,
+                    limit=max(8, limit_per_query // 2),
                     chat_row_fn=_chat_row,
                 )
+                n_hash = len(hhits)
+                hits.extend(hhits)
+        if (
+            use_posts
+            and not secondary
+            and sx.search_posts_status() not in ("no_premium", "exhausted")
+        ):
+            phits = await sx.search_posts(
+                client,
+                q,
+                pack=pname,
+                limit=limit_per_query,
+                chat_row_fn=_chat_row,
             )
-        if use_web:
+            n_posts = len(phits)
+            hits.extend(phits)
+        if use_web and not secondary:
             web_users = await sx.search_web_tme(q, limit=8)
             if web_users:
                 console.print(
                     f"[dim]  web t.me candidates: {', '.join('@'+u for u in web_users[:6])}[/dim]"
                 )
-                hits.extend(
-                    await sx.resolve_web_usernames(
-                        client,
-                        web_users,
-                        pack=pname,
-                        query=q,
-                        chat_row_fn=_chat_row,
-                    )
+                whits = await sx.resolve_web_usernames(
+                    client,
+                    web_users,
+                    pack=pname,
+                    query=q,
+                    chat_row_fn=_chat_row,
                 )
+                n_web = len(whits)
+                hits.extend(whits)
 
-        # Enrich a sample with about before relevance (helps keep true positives)
+        # Username probe only on primary thin results (not on pivots)
+        if deep and not secondary and (n_contacts + n_global) < 3:
+            stems = _query_tokens(q) or sx.expand_query_variants(q, max_variants=4)
+            ph = await sx.probe_username_stems(
+                client,
+                stems,
+                pack=pname,
+                query=q,
+                chat_row_fn=_chat_row,
+                limit=6,
+            )
+            n_probe = len(ph)
+            hits.extend(ph)
+
         if use_about and hits:
             await sx.enrich_hits_about(client, hits, max_enrich=min(12, len(hits)))
 
-        kept, _ = _ingest(hits, pname, q)
-        report["queries_run"].append(
-            {
-                "pack": pname,
-                "query": q,
-                "hits_raw": len(hits),
-                "hits_kept": kept,
-            }
+        kept, local_noise = _ingest(hits, pname, q)
+        raw_total += len(hits)
+        free_sources_hit += n_contacts + n_global + n_hash + n_web + n_probe
+        console.print(
+            f"[dim]  raw={len(hits)} (contacts={n_contacts} global={n_global} "
+            f"hash={n_hash} posts={n_posts} web={n_web} probe={n_probe})  "
+            f"kept={kept}  noise={local_noise}[/dim]"
         )
-        await asyncio.sleep(0.45)
+        entry = {
+            "pack": pname,
+            "query": q,
+            "hits_raw": len(hits),
+            "hits_kept": kept,
+            "hits_noise": local_noise,
+            "by_api": {
+                "contacts": n_contacts,
+                "global": n_global,
+                "hashtag": n_hash,
+                "posts": n_posts,
+                "web": n_web,
+                "username_probe": n_probe,
+            },
+            "tag": tag,
+        }
+        report["queries_run"].append(entry)
+        await asyncio.sleep(0.4)
+        return entry
+
+    # --- Pass 1: pack queries ---
+    for i, (pname, q) in enumerate(queries, 1):
+        entry = await _run_one(pname, q, tag=f"{i}/{len(queries)}")
+        # Deep recovery: if primary miss, try variants
+        if deep and entry.get("hits_kept", 0) == 0 and not entry.get("skipped"):
+            variants = [
+                v for v in sx.expand_query_variants(q, max_variants=4) if v.lower() != q.lower()
+            ]
+            for v in variants[:2]:
+                await _run_one(pname, v, tag="deep-variant")
+
+    # --- Pass 2 (deep): dialog scan ---
+    if deep:
+        scan_pack = pack if pack not in ("all", "custom") else (
+            queries[0][0] if queries else "hacktivism"
+        )
+        console.print(f"[cyan][deep] dialogs.scan[/cyan] pack={scan_pack}")
+        try:
+            dhits = await sx.scan_dialogs_for_relevance(
+                client,
+                pack=scan_pack,
+                relevance_fn=is_relevant_hit,
+                chat_row_fn=_chat_row,
+                limit=120,
+            )
+            kept, local_noise = _ingest(dhits, scan_pack, f"dialog:{scan_pack}")
+            raw_total += len(dhits)
+            free_sources_hit += len(dhits)
+            console.print(
+                f"[dim]  dialogs raw={len(dhits)} kept={kept} noise={local_noise}[/dim]"
+            )
+            report["queries_run"].append(
+                {
+                    "pack": scan_pack,
+                    "query": f"dialog:{scan_pack}",
+                    "hits_raw": len(dhits),
+                    "hits_kept": kept,
+                    "hits_noise": local_noise,
+                    "by_api": {"dialogs_scan": len(dhits)},
+                    "tag": "deep-dialogs",
+                }
+            )
+        except Exception as e:
+            console.print(f"[yellow] dialogs.scan skip: {type(e).__name__}: {e}[/yellow]")
+
+    # --- Pass 3 (deep): pivot seeds from kept hits ---
+    if deep and by_id:
+        pivot_pack = pack if pack not in ("all", "custom") else (
+            next(iter(by_id.values())).get("matched_packs") or ["custom"]
+        )
+        if isinstance(pivot_pack, list):
+            pivot_pack = pivot_pack[0] if pivot_pack else "custom"
+        seeds = sx.pivot_queries_from_hits(
+            list(by_id.values()),
+            max_new=3,
+            pack_tokens=list(PACK_RELEVANCE.get(str(pivot_pack)) or []),
+        )
+        console.print(
+            f"[cyan][deep] pivot[/cyan] seeds={seeds[:6]}{'…' if len(seeds) > 6 else ''}"
+        )
+        for seed in seeds:
+            await _run_one(str(pivot_pack), seed, tag="deep-pivot")
 
     channels = sorted(
         by_id.values(),
@@ -750,7 +940,35 @@ async def discover_cybercrime(
     )
     report["channels"] = channels
     report["filtered_noise"] = noise
-    report["notes"].append(f"Unique channels kept: {len(channels)}  ·  noise filtered: {noise}")
+    report["raw_hits_total"] = raw_total
+    report["free_api_hits"] = free_sources_hit
+    posts_st = sx.search_posts_status()
+    if posts_st == "no_premium":
+        report["apis"]["channels.SearchPosts"] = "skipped_no_premium"
+        report["notes"].append(
+            "SearchPosts saltato (serve Telegram Premium). "
+            "I risultati gratis arrivano da contacts.Search + SearchGlobal."
+        )
+    elif posts_st == "exhausted":
+        report["apis"]["channels.SearchPosts"] = "quota_exhausted"
+    report["notes"].append(
+        f"Hit grezzi API={raw_total} (di cui gratis≈{free_sources_hit}) · "
+        f"unique kept={len(channels)} · noise filtered={noise}"
+        + (f" · deep_queries={sum(1 for x in report['queries_run'] if str(x.get('tag','')).startswith('deep'))}" if deep else "")
+    )
+    if not channels and pack in ("drugs", "terrorism", "narcotics"):
+        report["notes"].append(
+            "Telegram sopprime molte query pubbliche su narcotici/terrorismo "
+            "(contacts.Search torna 0 su cocaine/mdma/jihadist…). "
+            "Il pack usa termini che ancora surfaceano (psychedelic/narco/thc, "
+            "terror news/isis). Se ancora vuoto: prova --deep / --pack custom -q '…' "
+            "o abilita Premium SearchPosts."
+        )
+    if pack == "drugs" and channels:
+        report["notes"].append(
+            "N.B. narcotics: Telegram blocca le keyword classiche; "
+            "risultati tipici = psychedelic/thc/dmt/narco surface pubblica."
+        )
 
     if fingerprint and channels:
         console.print(

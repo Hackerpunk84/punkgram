@@ -157,15 +157,25 @@ def lang_cmd(code):
 
 
 async def _run_test_connection():
+    from client import get_run_session_info, cleanup_orphan_run_sessions
+
     ui.banner()
     ui.section("TEST CONNESSIONE", "Verifica sessione Telethon / account")
     await utils.init_db()
+    n = cleanup_orphan_run_sessions()
+    if n:
+        ui.info(f"Puliti {n} file orfani da run precedenti")
 
     async def work(client):
         me = await client.get_me()
+        info = get_run_session_info()
         ui.ok(
             f"Connesso come: {me.first_name} "
             f"(@{me.username or '-'})  id={me.id}"
+        )
+        ui.info(
+            f"Sessione isolata: {info.get('run_id')}  ·  "
+            f"canonical={info.get('canonical')}"
         )
         return me
 
@@ -245,6 +255,7 @@ def menu():
             extra_list = [x.strip() for x in extra.split(",") if x.strip()]
             max_q = ui.prompt_int(i18n.t("cyber_max_q"), 8)
             do_fp = ui.prompt_yes_no(i18n.t("cyber_fp"), default=True)
+            do_deep = ui.prompt_yes_no("Deep search (varianti + pivot + dialog)?", default=True)
             try:
                 asyncio.run(
                     _run_cybercrime(
@@ -256,6 +267,7 @@ def menu():
                         output=None,
                         force_save=False,
                         no_save=False,
+                        deep=do_deep,
                     )
                 )
             except Exception as e:
@@ -452,8 +464,8 @@ def menu():
 # ---------------------------------------------------------------------------
 
 async def _with_client(coro_factory):
-    """Start Telethon once, run work, always disconnect + release session flock."""
-    from client import release_session_lock
+    """Start Telethon on isolated run-session; disconnect, sync auth, release lock."""
+    from client import release_session_lock, sync_run_session_to_canonical
 
     client = get_client()
     try:
@@ -462,6 +474,11 @@ async def _with_client(coro_factory):
     finally:
         try:
             await client.disconnect()
+        except Exception:
+            pass
+        # Persist auth/entity cache back to canonical before unlocking this run
+        try:
+            sync_run_session_to_canonical()
         except Exception:
             pass
         release_session_lock()
@@ -808,6 +825,7 @@ async def _run_cybercrime(
     use_hashtag=True,
     use_web=True,
     use_about=True,
+    deep=False,
 ):
     from modules.cybercrime import discover_cybercrime, display_cybercrime
 
@@ -815,12 +833,13 @@ async def _run_cybercrime(
     ui.section(
         "CYBERCRIME",
         f"pack={pack}  ·  max_queries={max_queries}  ·  fingerprint={fingerprint}  ·  "
-        f"posts={use_posts} hashtag={use_hashtag} web={use_web} about={use_about}",
+        f"posts={use_posts} hashtag={use_hashtag} web={use_web} about={use_about}  ·  "
+        f"deep={deep}",
     )
     await utils.init_db()
 
     async def work(client):
-        ui.step(1, 2, "Multi-API keyword discovery")
+        ui.step(1, 2, "Multi-API keyword discovery" + (" + DEEP" if deep else ""))
         return await discover_cybercrime(
             client,
             pack=pack,
@@ -830,6 +849,7 @@ async def _run_cybercrime(
             use_hashtag=use_hashtag,
             use_web=use_web,
             use_about=use_about,
+            deep=deep,
             max_queries=max_queries,
             fingerprint=fingerprint,
         )
@@ -875,15 +895,43 @@ async def _run_track_add(target, join_invite, labels, output, force_save, no_sav
 
 
 async def _run_track_list(label=None):
-    from modules.channel_track import list_fingerprints, display_track_list
+    from modules.channel_track import (
+        list_fingerprints,
+        display_track_list,
+        purge_polluted_fingerprints,
+    )
 
     ui.banner()
     ui.section("TRACK LIST", "Fingerprint in SQLite")
     await utils.init_db()
+    # Always scrub cybersec-news FPs mislabeled as drugs/weapons by early cybercrime runs
+    scrub = await purge_polluted_fingerprints()
+    n_rm = len(scrub.get("removed") or [])
+    if n_rm:
+        ui.warn(
+            f"Purgati {n_rm} fingerprint spurii (cybersec news etichettati drugs/weapons)."
+        )
+        for r in scrub["removed"][:8]:
+            ui.info(f"  − {r.get('title')} @{r.get('username')} labels={r.get('labels')}")
     rows = await list_fingerprints(label=label)
     display_track_list(rows)
     if not rows:
         ui.warn("Nessuna firma in DB. Usa track add o cybercrime con fingerprint.")
+
+
+async def _run_track_purge():
+    from modules.channel_track import purge_polluted_fingerprints
+
+    ui.banner()
+    ui.section("TRACK PURGE", "Rimuove FP spurii cybercrime→drugs")
+    await utils.init_db()
+    scrub = await purge_polluted_fingerprints()
+    removed = scrub.get("removed") or []
+    ui.ok(f"Rimossi {len(removed)} · mantenuti {scrub.get('kept', 0)}")
+    for r in removed[:20]:
+        ui.info(f"  − id={r.get('channel_id')} {(r.get('title') or '')[:40]} labels={r.get('labels')}")
+    if not removed:
+        ui.info("Nessun fingerprint spurio da rimuovere.")
 
 
 async def _run_track_show(channel_id: int):
@@ -1110,6 +1158,12 @@ def media(
 @click.option("--no-web", is_flag=True, default=False, help="Disabilita web site:t.me (DuckDuckGo)")
 @click.option("--no-about", is_flag=True, default=False, help="Disabilita GetFullChannel about enrich")
 @click.option("--no-fingerprint", is_flag=True, default=False, help="Non salvare firme")
+@click.option(
+    "--deep",
+    is_flag=True,
+    default=False,
+    help="Ricerca approfondita: varianti query, username probe, dialog scan, pivot",
+)
 @save_options()
 def cybercrime(
     pack,
@@ -1121,6 +1175,7 @@ def cybercrime(
     no_web,
     no_about,
     no_fingerprint,
+    deep,
     output,
     force_save,
     no_save,
@@ -1140,6 +1195,7 @@ def cybercrime(
             use_hashtag=not no_hashtag,
             use_web=not no_web,
             use_about=not no_about,
+            deep=deep,
         )
     )
 
@@ -1172,7 +1228,7 @@ def track_add(target, join_invite, label, output, force_save, no_save):
 @track.command("list")
 @click.option("--label", "-L", default=None, help="Filtra per label")
 def track_list(label):
-    """Elenca fingerprint salvati."""
+    """Elenca fingerprint salvati (auto-purge noise cybercrime)."""
     asyncio.run(_run_track_list(label=label))
 
 
@@ -1188,6 +1244,12 @@ def track_show(channel_id):
 def track_resolve(channel_id):
     """Ri-trova un canale dalla firma salvata."""
     asyncio.run(_run_track_resolve(channel_id))
+
+
+@track.command("purge")
+def track_purge():
+    """Rimuove fingerprint spurii (cybersec news etichettati drugs/weapons)."""
+    asyncio.run(_run_track_purge())
 
 
 if __name__ == "__main__":

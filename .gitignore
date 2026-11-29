@@ -4,7 +4,10 @@ __pycache__/
 .env
 *.session
 *.session-journal
+*.session-wal
+*.session-shm
 *.lock
+sessions/
 output/
 logs/
 releases/

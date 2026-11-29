@@ -1,10 +1,13 @@
 """Credits: @hackerpunk — PhD Curzi Fernando L."""
 from __future__ import annotations
 
+import atexit
 import asyncio
 import fcntl
 import os
 import re
+import secrets
+import shutil
 import sqlite3
 from pathlib import Path
 
@@ -25,52 +28,306 @@ import config
 
 console = Console()
 
-# Exclusive lock so two PunkGram processes don't fight over the same .session SQLite
+# ---------------------------------------------------------------------------
+# Isolated per-process Telethon sessions
+#
+# Canonical auth lives at «SESSION_NAME.session».
+# Every process clones it into sessions/<name>/run_<pid>_<hex>.session and
+# works only on that copy — so previous/crashed/concurrent runs never lock
+# or corrupt each other. Auth updates are synced back on disconnect/exit.
+# ---------------------------------------------------------------------------
+
+_ROOT = Path(__file__).resolve().parent
+_SESSIONS_ROOT = _ROOT / "sessions"
+
 _session_lock_fd = None
+_canonical_lock_fd = None
+_run_session_stem: str | None = None  # path stem passed to TelegramClient
+_run_id: str | None = None
+_cleanup_registered = False
+_shutting_down = False
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _canonical_session_file() -> Path:
+    return _ROOT / f"{config.SESSION_NAME}.session"
+
+
+def _canonical_lock_path() -> Path:
+    return _ROOT / f"{config.SESSION_NAME}.canon.lock"
+
+
+def _run_dir() -> Path:
+    return _SESSIONS_ROOT / config.SESSION_NAME
+
+
+def _session_sidecar_paths(session_file: Path) -> list[Path]:
+    """SQLite sidecars Telethon may leave next to the .session file."""
+    s = str(session_file)
+    return [
+        Path(s + "-journal"),
+        Path(s + "-wal"),
+        Path(s + "-shm"),
+    ]
+
+
+def _unlink_quiet(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def _acquire_file_lock(path: Path, *, blocking: bool = True, timeout_s: float = 8.0):
+    """Exclusive flock helper. Returns open file object holding the lock."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = open(path, "w", encoding="utf-8")
+    flags = fcntl.LOCK_EX if blocking else (fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if not blocking:
+        try:
+            fcntl.flock(fd.fileno(), flags)
+        except BlockingIOError:
+            fd.close()
+            raise
+        fd.write(f"pid={os.getpid()}\n")
+        fd.flush()
+        return fd
+
+    # blocking with soft timeout via retries
+    import time
+
+    deadline = time.monotonic() + timeout_s
+    while True:
+        try:
+            fcntl.flock(fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fd.write(f"pid={os.getpid()}\n")
+            fd.flush()
+            return fd
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                fd.close()
+                raise TimeoutError(f"Could not lock {path.name} within {timeout_s}s")
+            time.sleep(0.15)
+
+
+def _release_file_lock(fd) -> None:
+    if fd is None:
+        return
+    try:
+        fcntl.flock(fd.fileno(), fcntl.LOCK_UN)
+        fd.close()
+    except Exception:
+        pass
+
+
+def _copy_session_file(src: Path, dst: Path) -> None:
+    """Copy .session (+ drop stale sidecars on destination)."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    for sc in _session_sidecar_paths(dst):
+        _unlink_quiet(sc)
+    if not src.exists():
+        # Fresh login path — Telethon will create the file
+        _unlink_quiet(dst)
+        return
+    shutil.copy2(src, dst)
+    # Never carry over WAL/journal from source — clone must be self-contained
+    for sc in _session_sidecar_paths(src):
+        pass  # leave source alone; destination sidecars already cleared
+
+
+def cleanup_orphan_run_sessions() -> int:
+    """Delete run clones whose owning PID is dead. Returns count removed."""
+    removed = 0
+    if not _SESSIONS_ROOT.exists():
+        return 0
+    for d in _SESSIONS_ROOT.iterdir():
+        if not d.is_dir():
+            continue
+        for f in d.glob("run_*.session"):
+            # run_<pid>_<hex>.session
+            m = re.match(r"run_(\d+)_([0-9a-f]+)\.session$", f.name, re.I)
+            if not m:
+                continue
+            pid = int(m.group(1))
+            if _pid_alive(pid):
+                continue
+            stem = f.with_suffix("")  # strip .session → path stem
+            for p in [f, Path(str(stem) + ".lock"), *_session_sidecar_paths(f)]:
+                if p.exists():
+                    _unlink_quiet(p)
+                    removed += 1
+    # Legacy top-level lock from pre-isolation builds
+    legacy = _ROOT / f"{config.SESSION_NAME}.lock"
+    if legacy.exists():
+        try:
+            text = legacy.read_text(encoding="utf-8")
+            m = re.search(r"pid=(\d+)", text)
+            if not m or not _pid_alive(int(m.group(1))):
+                _unlink_quiet(legacy)
+                removed += 1
+        except Exception:
+            _unlink_quiet(legacy)
+            removed += 1
+    return removed
+
+
+def prepare_run_session() -> str:
+    """Clone canonical auth into an isolated per-process session stem."""
+    global _run_session_stem, _run_id, _cleanup_registered
+
+    if _run_session_stem:
+        return _run_session_stem
+
+    config.require_config()
+    n_orphans = cleanup_orphan_run_sessions()
+    if n_orphans:
+        console.print(
+            f"[dim] Session cleanup: removed {n_orphans} orphan file(s) "
+            f"from previous runs.[/dim]"
+        )
+
+    run_dir = _run_dir()
+    run_dir.mkdir(parents=True, exist_ok=True)
+    _run_id = f"run_{os.getpid()}_{secrets.token_hex(4)}"
+    stem_path = run_dir / _run_id
+    stem = str(stem_path)
+
+    canon = _canonical_session_file()
+    dest = Path(f"{stem}.session")
+
+    # Short exclusive lock on canonical while cloning (auth store only)
+    cfd = None
+    try:
+        cfd = _acquire_file_lock(_canonical_lock_path(), blocking=True, timeout_s=10.0)
+        _copy_session_file(canon, dest)
+    finally:
+        _release_file_lock(cfd)
+
+    _run_session_stem = stem
+    _register_cleanup_hooks()
+    console.print(
+        f"[dim] Session isolata: {_run_id} "
+        f"(clone di «{config.SESSION_NAME}.session»)[/dim]"
+    )
+    return stem
+
+
+def sync_run_session_to_canonical() -> bool:
+    """Push auth updates from this run clone back to the canonical .session."""
+    if not _run_session_stem:
+        return False
+    src = Path(f"{_run_session_stem}.session")
+    if not src.exists() or src.stat().st_size < 64:
+        return False
+    dest = _canonical_session_file()
+    cfd = None
+    try:
+        cfd = _acquire_file_lock(_canonical_lock_path(), blocking=True, timeout_s=10.0)
+        _copy_session_file(src, dest)
+        return True
+    except Exception as e:
+        console.print(f"[yellow] Session sync → canonical fallita: {e}[/yellow]")
+        return False
+    finally:
+        _release_file_lock(cfd)
+
+
+def destroy_run_session(*, sync: bool = True) -> None:
+    """Sync (optional) then delete this process' isolated session files."""
+    global _run_session_stem, _run_id, _session_lock_fd
+
+    release_session_lock()
+    if not _run_session_stem:
+        return
+    if sync:
+        sync_run_session_to_canonical()
+
+    stem = _run_session_stem
+    session_file = Path(f"{stem}.session")
+    lock_file = Path(f"{stem}.lock")
+    for p in [session_file, lock_file, *_session_sidecar_paths(session_file)]:
+        _unlink_quiet(p)
+
+    _run_session_stem = None
+    _run_id = None
+
+
+def _register_cleanup_hooks() -> None:
+    global _cleanup_registered
+    if _cleanup_registered:
+        return
+    _cleanup_registered = True
+
+    def _atexit_cleanup():
+        global _shutting_down
+        if _shutting_down:
+            return
+        _shutting_down = True
+        try:
+            destroy_run_session(sync=True)
+        except Exception:
+            pass
+
+    atexit.register(_atexit_cleanup)
+    # SIGINT/SIGTERM: leave default handlers (Click/asyncio). atexit still runs
+    # on graceful exit; crashed PIDs are scrubbed by cleanup_orphan_run_sessions.
 
 
 def _session_lock_path() -> Path:
-    return Path(f"{config.SESSION_NAME}.lock")
+    if _run_session_stem:
+        return Path(f"{_run_session_stem}.lock")
+    return _ROOT / f"{config.SESSION_NAME}.lock"
 
 
 def acquire_session_lock() -> None:
-    """Non-blocking exclusive flock on SESSION_NAME.lock."""
+    """Exclusive flock on this process' run session lock (never shared)."""
     global _session_lock_fd
     if _session_lock_fd is not None:
         return
+    if not _run_session_stem:
+        prepare_run_session()
     path = _session_lock_path()
-    fd = open(path, "w", encoding="utf-8")
     try:
-        fcntl.flock(fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fd = _acquire_file_lock(path, blocking=False)
     except BlockingIOError:
-        fd.close()
         raise RuntimeError(
-            f"Session locked — another PunkGram/Telethon process is using "
-            f"«{config.SESSION_NAME}.session». Close the other menu/CLI and retry."
+            f"Session lock busy for this run («{path.name}»). "
+            f"Internal re-entry — wait for the current Telethon call to finish."
         )
-    fd.write(f"pid={os.getpid()}\n")
-    fd.flush()
     _session_lock_fd = fd
 
 
 def release_session_lock() -> None:
     global _session_lock_fd
-    if _session_lock_fd is None:
-        return
-    try:
-        fcntl.flock(_session_lock_fd.fileno(), fcntl.LOCK_UN)
-        _session_lock_fd.close()
-    except Exception:
-        pass
+    _release_file_lock(_session_lock_fd)
     _session_lock_fd = None
 
 
+def get_run_session_info() -> dict:
+    return {
+        "canonical": str(_canonical_session_file()),
+        "run_id": _run_id,
+        "run_stem": _run_session_stem,
+        "isolated": bool(_run_session_stem),
+    }
+
+
 def get_client() -> TelegramClient:
-    """Return a configured Telethon client instance."""
+    """Return Telethon client bound to an isolated per-process session clone."""
     config.require_config()
+    stem = prepare_run_session()
     acquire_session_lock()
     return TelegramClient(
-        config.SESSION_NAME,
+        stem,
         config.API_ID,
         config.API_HASH,
         connection_retries=5,
@@ -80,7 +337,7 @@ def get_client() -> TelegramClient:
 
 
 async def start_client(client: TelegramClient) -> TelegramClient:
-    """Connect with session-lock retries; skip phone re-login if already authorized."""
+    """Connect; on first-ever login the clone is synced back as canonical auth."""
     last_err: Exception | None = None
     for attempt in range(1, 6):
         try:
@@ -93,7 +350,13 @@ async def start_client(client: TelegramClient) -> TelegramClient:
                 except SessionPasswordNeededError:
                     pw = input("2FA enabled. Enter your password: ")
                     await client.sign_in(password=pw)
-            console.print("[green]Client connected.[/green]")
+                # Persist fresh auth into canonical store immediately
+                sync_run_session_to_canonical()
+            info = get_run_session_info()
+            console.print(
+                f"[green]Client connected[/green] "
+                f"[dim](run={info.get('run_id')})[/dim]"
+            )
             return client
         except sqlite3.OperationalError as e:
             last_err = e
@@ -102,7 +365,7 @@ async def start_client(client: TelegramClient) -> TelegramClient:
                 raise
             console.print(
                 f"[yellow] Session DB busy (attempt {attempt}/5). "
-                f"Waiting… close other PunkGram instances if this persists.[/yellow]"
+                f"Retry su clone isolato…[/yellow]"
             )
             try:
                 await client.disconnect()
@@ -115,8 +378,8 @@ async def start_client(client: TelegramClient) -> TelegramClient:
 
     release_session_lock()
     raise RuntimeError(
-        f"Could not open Telegram session «{config.SESSION_NAME}.session» "
-        f"(database locked). Close other running PunkGram/Telethon processes."
+        f"Could not open isolated session «{_run_session_stem}» "
+        f"(database locked)."
     ) from last_err
 
 
@@ -261,17 +524,40 @@ async def resolve_entity(client: TelegramClient, target: str, *, join_invite: bo
             last_err = e
             continue
 
-    # Fallback: match by dialog title among chats already visible to the account
+    # Fallback: match by dialog title among chats already visible to the account.
+    # Prefer exact title; substring only if unique (avoids NoName057(16) → wrong flag variant).
     needle = target.strip().strip('"').strip("'").lower()
+    exact = []
+    partial = []
     async for dialog in client.iter_dialogs():
         title = (dialog.name or "").strip()
         if not title:
             continue
-        if title.lower() == needle or needle in title.lower():
-            console.print(
-                f"[dim] Resolved '{target}' via dialog title → {title}[/dim]"
-            )
-            return dialog.entity
+        tl = title.lower()
+        if tl == needle:
+            exact.append((title, dialog.entity))
+        elif needle in tl or tl in needle:
+            partial.append((title, dialog.entity))
+
+    if exact:
+        title, entity = exact[0]
+        console.print(
+            f"[dim] Resolved '{target}' via dialog title → {title}[/dim]"
+        )
+        return entity
+    if len(partial) == 1:
+        title, entity = partial[0]
+        console.print(
+            f"[dim] Resolved '{target}' via dialog title → {title}[/dim]"
+        )
+        return entity
+    if len(partial) > 1:
+        opts = ", ".join(f"'{t}'" for t, _ in partial[:6])
+        console.print(
+            f"[yellow] Titolo ambiguo '{target}' — {len(partial)} dialog match: "
+            f"{opts}. Specifica titolo esatto (con emoji/flag) o id numerico.[/yellow]"
+        )
+        raise ValueError(f"Ambiguous dialog title: {target} → {opts}")
 
     console.print(
         f"[red] Impossibile risolvere '{target}'.[/red]\n"

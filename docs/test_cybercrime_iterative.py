@@ -78,29 +78,13 @@ def unit_tests() -> int:
 
 
 def wait_lock(timeout: float = 90.0) -> bool:
-    """Wait until session lock is free (other menu closed)."""
-    lock = ROOT / f"{__import__('config').SESSION_NAME}.lock"
-    start = time.time()
-    while time.time() - start < timeout:
-        try:
-            # try acquire+release via get_client path would leave fd; probe flock
-            import fcntl
-            import os
+    """Isolated run-sessions — scrub orphans; no global lock to wait on."""
+    from client import cleanup_orphan_run_sessions
 
-            fd = open(lock, "a+", encoding="utf-8")
-            try:
-                fcntl.flock(fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                fcntl.flock(fd.fileno(), fcntl.LOCK_UN)
-                fd.close()
-                return True
-            except BlockingIOError:
-                fd.close()
-                print(f"  … session locked, wait ({int(time.time() - start)}s)")
-                time.sleep(3)
-        except Exception as e:
-            print(f"  lock probe: {e}")
-            time.sleep(3)
-    return False
+    n = cleanup_orphan_run_sessions()
+    if n:
+        print(f"  … cleaned {n} orphan session file(s)")
+    return True
 
 
 async def live_pack(

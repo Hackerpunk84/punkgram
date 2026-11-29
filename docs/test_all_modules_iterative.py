@@ -27,23 +27,13 @@ OUT.mkdir(parents=True, exist_ok=True)
 
 
 def wait_lock(timeout: float = 60.0) -> bool:
-    import fcntl
-    import config
+    """Isolated run-sessions no longer share a global lock — just scrub orphans."""
+    from client import cleanup_orphan_run_sessions
 
-    lock = ROOT / f"{config.SESSION_NAME}.lock"
-    start = time.time()
-    while time.time() - start < timeout:
-        fd = open(lock, "a+", encoding="utf-8")
-        try:
-            fcntl.flock(fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            fcntl.flock(fd.fileno(), fcntl.LOCK_UN)
-            fd.close()
-            return True
-        except BlockingIOError:
-            fd.close()
-            print(f"  … session locked ({int(time.time() - start)}s)")
-            time.sleep(3)
-    return False
+    n = cleanup_orphan_run_sessions()
+    if n:
+        print(f"  … cleaned {n} orphan session file(s)")
+    return True
 
 
 async def run_all(target: str) -> dict:
@@ -263,9 +253,15 @@ async def run_all(target: str) -> dict:
 
     await mod("test_connection", _test)
 
+    from client import sync_run_session_to_canonical
+
     try:
         await client.disconnect()
     finally:
+        try:
+            sync_run_session_to_canonical()
+        except Exception:
+            pass
         release_session_lock()
 
     summary["finished_at"] = datetime.utcnow().isoformat() + "Z"

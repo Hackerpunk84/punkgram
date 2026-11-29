@@ -56,11 +56,10 @@ Live run su **`@Team1914_official`** — profile, members, messages, media, chan
 | 6 | `people-hunt` | Path API alternate per admin/user su canali tipo NoName |
 | 7 | `cybercrime` | Discovery canali threat-intel (keyword packs) |
 | 8 | `track` | Fingerprint canale + ri-resolve (stile TGStat) |
-| 9 | test | Verifica sessione Telethon |
-| 11 | `config` | Wizard `.env` (API_ID / API_HASH / PHONE / SESSION) |
+| 9 | test (menu) | Verifica sessione Telethon isolata |
+| 11 | `config` / `lang` | Wizard `.env` + lingua UI |
 
-Business / monetizzazione: [`BUSINESS_PLAN.md`](BUSINESS_PLAN.md)  
-Dettaglio API e roadmap: [`ROADMAP_API.txt`](ROADMAP_API.txt).
+CLI + flag: [`docs/USAGE.md`](docs/USAGE.md) · Business: [`BUSINESS_PLAN.md`](BUSINESS_PLAN.md) · API: [`ROADMAP_API.txt`](ROADMAP_API.txt)
 
 ---
 
@@ -104,47 +103,93 @@ python punkgram.py
 
 ## Uso
 
+Guida completa comandi + flag: **[`docs/USAGE.md`](docs/USAGE.md)**.
+
 ### Menu interattivo
 
 ```bash
 python punkgram.py
+python punkgram.py --help
+python punkgram.py <comando> -h
 ```
 
-### Comandi diretti
+### Comandi diretti (esempi)
 
 ```bash
-python punkgram.py profile  -t @username
-python punkgram.py members  -t @somepublicgroup --max-members 50
-python punkgram.py messages -t @somepublicgroup --limit 20
-python punkgram.py media    -t @somepublicgroup --limit 5
-python punkgram.py channel-intel -t 'https://t.me/+INVITE' --join-invite
+# Lookup & content
+python punkgram.py profile  -t @username --save
+python punkgram.py members  -t @gruppo --max-members 50 --preview 20 --save
+python punkgram.py messages -t @canale -l 50 -k keyword --since 2024-01-01 --save
+python punkgram.py media    -t @canale -l 5 --max-mb 15 --timeout 120 --save
+
+# Broadcast / NoName
+python punkgram.py channel-intel -t 'https://t.me/+INVITE' --join-invite -l 200 --save
 python punkgram.py people-hunt   -t 'https://t.me/+INVITE' --join-invite --save
+
+# Threat-intel discovery
+python punkgram.py cybercrime --pack hacktivism --max-queries 10 --save
+python punkgram.py cybercrime --pack hacktivism --deep --max-queries 6 --save
+python punkgram.py cybercrime --pack drugs --max-queries 8 --no-posts --save
+python punkgram.py cybercrime --pack terrorism -q 'terror news' --max-queries 8 --save
+python punkgram.py cybercrime --pack custom -q NoName057 -q killnet --no-fingerprint
+
+# Fingerprint / re-resolve
+python punkgram.py track add -t @canale -L watched --save
+python punkgram.py track list -L cybercrime
+python punkgram.py track show -i CHANNEL_ID
+python punkgram.py track resolve -i CHANNEL_ID
+python punkgram.py track purge
+
+# Sistema
+python punkgram.py config
+python punkgram.py lang it
 ```
+
+### Flag comuni
+
+| Flag | Effetto |
+|------|---------|
+| `-t` / `--target` | `@user` · `t.me/…` · `t.me/+INVITE` · titolo dialog · id |
+| `--join-invite` | Auto-join invite privato |
+| `--save` / `--no-save` / `-o PATH` | Controllo salvataggio JSON |
+| `--db` | Anche SQLite (profile / members / messages) |
+
+### Cybercrime — flag principali
+
+| Flag | Default | Note |
+|------|---------|------|
+| `-p` / `--pack` | `hacktivism` | Pack o `all` / `custom` |
+| `-q` / `--query` | — | Query extra (ripetibile) |
+| `--max-queries` | `10` | Limite query |
+| `--no-posts` | off | Skip `SearchPosts` (Premium) — API gratis restano |
+| `--no-global` | off | Solo `contacts.Search` |
+| `--no-hashtag` / `--no-web` / `--no-about` | off | Disabilita superfici extra |
+| `--no-fingerprint` | off | Non scrivere in TRACK DB |
+| `--deep` | off | Varianti + username probe + dialog scan + pivot |
+
+API gratis: `contacts.Search` + `SearchGlobal` (+ hashtag + web). Premium `SearchPosts` è opzionale e, se assente, viene disabilitato una sola volta per run.
+
+### Track — sottocomandi
+
+| Comando | Flag | Note |
+|---------|------|------|
+| `track add` | `-t`, `-L`, `--join-invite` | Registra firma |
+| `track list` | `-L` | Auto-purge noise cybersec |
+| `track show` | `-i ID` | Dettaglio firma |
+| `track resolve` | `-i ID` | Ri-trova canale (match stretto) |
+| `track purge` | — | Rimuove FP spurii drugs/weapons su cybersec news |
 
 ### Formati target
 
 - `@username`
 - `https://t.me/name`
 - `https://t.me/+INVITE` (usa `--join-invite` se non sei ancora membro)
-- `'Titolo canale'` (se già nei dialog della sessione)
+- `'Titolo canale'` (se già nei dialog; titoli ambigui → specifica emoji/flag o id)
+- id numerico (`-100…` o id interno fingerprint)
 
----
+### Sessioni isolate
 
-## Cybercrime discovery + channel track
-
-```bash
-# Keyword packs per categoria (cyber / crypto / drugs / weapons / documents / terrorism / fraud)
-python punkgram.py cybercrime --pack drugs --max-queries 8 --save
-python punkgram.py cybercrime --pack terrorism --max-queries 8 --save
-python punkgram.py cybercrime --pack all --max-queries 20 --save
-
-# Registra firma (ID stabile + about/content hashes + username history)
-python punkgram.py track add -t '@canale' -L watched
-python punkgram.py track list
-python punkgram.py track resolve -i CHANNEL_ID
-```
-
-Dopo rename/`@username` rimosso, `track resolve` prova: entity id → username history → `contacts.Search` → `SearchGlobal` su snippet.
+Ogni avvio clona `SESSION_NAME.session` in `sessions/<name>/run_<pid>_*.session`. Processi paralleli non condividono il SQLite Telethon; auth syncata alla canonica in uscita.
 
 ## People-hunt (broadcast chiusi)
 
@@ -170,7 +215,7 @@ python punkgram.py people-hunt -t 'https://t.me/+HASH' --join-invite -o output/p
 - SQLite opzionale (`--db` sui moduli che lo supportano)
 - Media in `output/media/`
 
-I path `output/`, `logs/`, `*.session`, `.env` sono in `.gitignore`.
+I path `output/`, `logs/`, `sessions/`, `*.session`, `.env` sono in `.gitignore`.
 
 ---
 
@@ -181,7 +226,7 @@ punkgram/
 ├── punkgram.py          # CLI + menu (entry point)
 ├── ui.py                # Branding / menu / prompt
 ├── i18n.py              # EN/IT strings
-├── client.py            # Telethon client + resolve target/invite
+├── client.py            # Telethon client + session isolate + resolve
 ├── config.py            # .env wizard
 ├── utils.py             # JSON / SQLite helpers
 ├── modules/
