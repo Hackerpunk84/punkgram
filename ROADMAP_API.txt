@@ -1,0 +1,62 @@
+PunkGram — roadmap API / moduli (post v0.2.0-test)
+==================================================
+Baseline salvata: git tag v0.1.0-test + releases/punkgram-v0.1.0-test.tar.gz
+Corrente:        v0.2.0-test (people-hunt)
+
+IMPLEMENTATO in people-hunt
+---------------------------
+[x] messages.CheckChatInvite          → sample participants (pre-join)
+[x] channels.GetParticipants Admins   → staff (+ rights se esposti)
+[x] channels.GetParticipants Bots
+[x] channels.GetParticipants Search   → alphabet a-z0-9_
+[x] contacts.Search                   → token titolo/about/username
+[x] mention harvest + get_entity
+[x] users.GetFullUser                 → bio / common_chats
+[x] channels.GetParticipant           → conferma presenza id noti
+
+PROSSIME ITERAZIONI (priorità per broadcast tipo NoName)
+--------------------------------------------------------
+P1  Invite peek pre-join (second session)
+    - account B non joinato → CheckChatInvite → salva sample users
+    - poi confronta con account A già dentro
+
+P1  messages.GetReplies / discussion harvest
+    - se compare linked_chat_id: enum members + reply authors
+    - anche senza link ufficiale: cerca gruppi omonimi via contacts.Search
+
+P1  ChannelParticipantsMentions / Recent / Contacts
+    - a volte espongono sottoinsiemi diversi da Search("")
+
+P2  messages.Search + SearchGlobal
+    - keyword sul canale / global: username admin, "admin", firme
+
+P2  GetMessageReactionsList
+    - reactor = utenti che interagiscono coi post (se reaction pubbliche)
+
+P2  channels.GetAdminLog  (solo se admin)
+    - audit log: join/leave, promote, title change
+
+P2  stories.GetPeerStories / GetStoriesByID
+    - se il canale pubblica stories, autori/viewer leak raramente utili
+
+P3  OSINT esterno (non MTProto)
+    - TGStat / Telemetr / TGHunt / Combot API mirror
+    - Google/dork: "NoName057" site:t.me OR site:tgstat.com
+    - mirror bot usernames dalla bio → pivot secondari
+
+P3  Forward-chain graph
+    - mappa canali che forwardano / da cui viene forwardato
+    - cluster di canali affiliati → spesso condividono admin
+
+P3  Username history / fragmentation
+    - fragment.com, usernames.buzz, telescan — username abbandonati
+
+P3  Profile photo CV / EXIF cross-match
+    - già media module; collegare face/hash a profile photos admin sospetti
+
+LIMITI HARD (Telegram)
+----------------------
+- Broadcast + can_view_participants=False → nessun GetParticipants
+  restituisce la member list a non-admin.
+- Dopo ImportChatInvite, lo sample di ChatInvite.participants sparisce.
+- Creator/admin nascosti restano irrecuperabili via API pubblica.

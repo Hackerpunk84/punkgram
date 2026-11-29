@@ -6,5 +6,6 @@ __pycache__/
 *.session-journal
 output/
 logs/
+releases/
 .pending_auth
 .DS_Store

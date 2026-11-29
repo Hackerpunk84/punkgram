@@ -15,8 +15,8 @@ console = Console()
 TOOL_NAME = "PunkGram"
 TOOL_SLUG = "punkgram"
 TOOL_TAGLINE = "HackerPunk Telegram OSINT Toolkit"
-TOOL_VERSION = "0.1.0-test"
-TOOL_STAGE = "base di test / lab"
+TOOL_VERSION = "0.2.0-test"
+TOOL_STAGE = "iterazione lab — people-hunt"
 AUTHOR = "@hackerpunk — PhD Curzi Fernando L."
 LAB = "HackerPunk Lab"
 
@@ -45,6 +45,7 @@ PLACEHOLDERS = {
     "messages": "es. @somepublicgroup",
     "media": "es. @somepublicgroup",
     "intel": "es. https://t.me/+INVITE  (canali broadcast)",
+    "people": "es. https://t.me/+INVITE  |  'NoName057(16)'  (admin/user hunt)",
 }
 
 
@@ -68,7 +69,7 @@ def banner():
             border_style="cyan",
             box=box.DOUBLE,
             title=f"[bold]{TOOL_NAME}[/bold]",
-            subtitle="[dim]profile · members · messages · media · channel-intel[/dim]",
+            subtitle="[dim]profile · members · messages · media · channel-intel · people-hunt[/dim]",
             subtitle_align="left",
         )
     )
@@ -120,9 +121,10 @@ def show_main_menu():
     table.add_row("3", "MESSAGES", "Download / analisi messaggi")
     table.add_row("4", "MEDIA", "Download media + EXIF / GPS")
     table.add_row("5", "CHANNEL-INTEL", "Modulo avanzato (broadcast, pivot, linked chat)")
-    table.add_row("6", "TEST CONNESSIONE", "Verifica login Telethon / sessione")
-    table.add_row("7", "CREDITS", "Autore e note d'uso")
-    table.add_row("8", "CONFIG .ENV", "Configura API_ID / API_HASH / PHONE / SESSION")
+    table.add_row("6", "PEOPLE-HUNT", "Admin/user/bot via API alternate (broadcast/NoName)")
+    table.add_row("7", "TEST CONNESSIONE", "Verifica login Telethon / sessione")
+    table.add_row("8", "CREDITS", "Autore e note d'uso")
+    table.add_row("9", "CONFIG .ENV", "Configura API_ID / API_HASH / PHONE / SESSION")
     table.add_row("0", "ESCI", "Chiudi il toolkit")
     console.print(table)
 
@@ -130,12 +132,13 @@ def show_main_menu():
         Panel(
             "[bold]Come inserire il target[/bold]\n"
             f"  {PLACEHOLDERS['target']}\n\n"
-            "[bold]Esempi articolo[/bold]\n"
-            "  [green]1[/green]  profile   →  @username\n"
-            "  [green]2[/green]  members   →  @somepublicgroup   (max 5)\n"
-            "  [green]3[/green]  messages  →  @somepublicgroup   (limit 5)\n"
-            "  [green]4[/green]  media     →  @somepublicgroup   (limit 2)\n"
-            "  [green]5[/green]  intel     →  https://t.me/+INVITE\n\n"
+            "[bold]Esempi[/bold]\n"
+            "  [green]1[/green]  profile      →  @username\n"
+            "  [green]2[/green]  members      →  @somepublicgroup   (max 5)\n"
+            "  [green]3[/green]  messages     →  @somepublicgroup   (limit 5)\n"
+            "  [green]4[/green]  media        →  @somepublicgroup   (limit 2)\n"
+            "  [green]5[/green]  intel        →  https://t.me/+INVITE\n"
+            "  [green]6[/green]  people-hunt  →  https://t.me/+INVITE  |  'NoName057(16)'\n\n"
             "[dim]Suggerimento: metti sempre le virgolette se ci sono spazi o parentesi.[/dim]",
             title="Segnaposto / esempi",
             border_style="green",
@@ -325,6 +328,54 @@ async def offer_channel_intel(
     maybe_save_json(
         report,
         f"output/channel_intel_{slug}.json",
+        output=output,
+        force_save=force_save,
+        no_save=no_save,
+    )
+    return report
+
+
+async def offer_people_hunt(
+    client,
+    target: str,
+    *,
+    join_invite: bool = False,
+    message_limit: int = 150,
+    alphabet: bool = True,
+    enrich: bool = True,
+    output=None,
+    force_save: bool = False,
+    no_save: bool = False,
+    default_yes: bool = False,
+    slug: str = "target",
+):
+    from modules.people_hunt import gather_people_hunt, display_people_hunt
+
+    section(
+        "PEOPLE-HUNT (opzionale)",
+        "Path API alternate: invite peek, admins/bots, alphabet search,\n"
+        "contacts.Search, mentions, GetParticipant — tipico per broadcast tipo NoName.",
+    )
+    tip(PLACEHOLDERS["people"])
+
+    if not prompt_yes_no("Lanciare people-hunt?", default=default_yes):
+        tip("People-hunt saltato.")
+        return None
+
+    step(1, 2, "People-hunt suite...")
+    report = await gather_people_hunt(
+        client,
+        target,
+        join_invite=join_invite,
+        message_limit=message_limit,
+        alphabet=alphabet,
+        enrich=enrich,
+    )
+    step(2, 2, "Report people-hunt")
+    display_people_hunt(report)
+    maybe_save_json(
+        report,
+        f"output/people_hunt_{slug}.json",
         output=output,
         force_save=force_save,
         no_save=no_save,

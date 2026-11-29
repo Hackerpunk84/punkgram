@@ -1,0 +1,809 @@
+"""Credits: @hackerpunk — PhD Curzi Fernando L.
+
+People-hunt — alternate Telegram API paths to recover admin / user / bot
+identities when classic GetParticipants fails (broadcast channels like
+NoName057(16), hidden members, private invites).
+
+Techniques (v0.2):
+  1) Invite peek          — CheckChatInviteRequest → sample participants
+  2) Admins filter        — ChannelParticipantsAdmins (status + rights)
+  3) Bots filter          — ChannelParticipantsBots
+  4) Alphabet search      — ChannelParticipantsSearch(a-z0-9_) probe
+  5) Contacts search      — contacts.Search on title / about tokens
+  6) Mention harvest      — @mentions + mention_id from about + posts
+  7) GetFullUser enrich   — bio / common chats for resolved users
+  8) GetParticipant probe — verify known user_ids against the channel
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from datetime import datetime
+
+from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
+from rich import box
+from telethon import TelegramClient
+from telethon.errors import ChatAdminRequiredError, FloodWaitError, UserNotParticipantError
+from telethon.tl.functions.channels import GetFullChannelRequest, GetParticipantRequest, GetParticipantsRequest
+from telethon.tl.functions.contacts import SearchRequest
+from telethon.tl.functions.messages import CheckChatInviteRequest
+from telethon.tl.functions.users import GetFullUserRequest
+from telethon.tl.types import (
+    Channel,
+    ChannelParticipantAdmin,
+    ChannelParticipantCreator,
+    ChannelParticipantsAdmins,
+    ChannelParticipantsBots,
+    ChannelParticipantsSearch,
+    ChatInvite,
+    ChatInviteAlready,
+    ChatInvitePeek,
+    MessageEntityMention,
+    MessageEntityMentionName,
+    User,
+)
+
+from client import _extract_invite_hash, resolve_entity
+from modules.channel_intel import AT_RE, extract_pivots_from_text
+from modules.members import _admin_meta, _role_of
+
+console = Console()
+
+# Short alphabet probe — enough to detect if search enum works without flooding
+SEARCH_CHARS = list("abcdefghijklmnopqrstuvwxyz0123456789_")
+
+
+def _user_row(user: User, *, source: str, role: str | None = None, participant=None) -> dict:
+    meta = _admin_meta(participant) if participant is not None else {
+        "admin_title": None,
+        "admin_rights": None,
+    }
+    if role is None and participant is not None:
+        role = _role_of(participant)
+    return {
+        "id": user.id,
+        "username": user.username,
+        "first_name": user.first_name or "",
+        "last_name": user.last_name or "",
+        "is_bot": bool(getattr(user, "bot", False)),
+        "verified": bool(getattr(user, "verified", False)),
+        "scam": bool(getattr(user, "scam", False)),
+        "fake": bool(getattr(user, "fake", False)),
+        "role": role or ("bot" if getattr(user, "bot", False) else "user"),
+        "admin_title": meta.get("admin_title"),
+        "admin_rights": meta.get("admin_rights"),
+        "source": source,
+    }
+
+
+def _merge_person(store: dict[int, dict], row: dict) -> None:
+    """Merge by user id — keep richer role / rights / sources."""
+    uid = row["id"]
+    if uid not in store:
+        store[uid] = {**row, "sources": [row["source"]]}
+        return
+    cur = store[uid]
+    sources = set(cur.get("sources") or [])
+    sources.add(row["source"])
+    cur["sources"] = sorted(sources)
+    # Prefer creator > admin > bot > user
+    rank = {"creator": 0, "admin": 1, "bot": 2, "user": 3, "member": 3}
+    if rank.get(row.get("role"), 9) < rank.get(cur.get("role"), 9):
+        cur["role"] = row["role"]
+    for k in ("username", "first_name", "last_name", "admin_title", "admin_rights"):
+        if row.get(k) and not cur.get(k):
+            cur[k] = row[k]
+    for k in ("is_bot", "verified", "scam", "fake"):
+        cur[k] = bool(cur.get(k) or row.get(k))
+
+
+async def _safe_participants(
+    client: TelegramClient,
+    entity,
+    filt,
+    *,
+    label: str,
+    max_count: int = 200,
+) -> tuple[list, str | None]:
+    """Run GetParticipants; return (users_with_participant_pairs, error)."""
+    found = []
+    offset = 0
+    batch = 200
+    try:
+        while len(found) < max_count:
+            result = await client(
+                GetParticipantsRequest(
+                    channel=entity,
+                    filter=filt,
+                    offset=offset,
+                    limit=batch,
+                    hash=0,
+                )
+            )
+            if not result.users:
+                break
+            by_id = {p.user_id: p for p in result.participants}
+            for u in result.users:
+                found.append((u, by_id.get(u.id)))
+                if len(found) >= max_count:
+                    break
+            offset += len(result.users)
+            if len(result.users) < batch:
+                break
+            await asyncio.sleep(0.3)
+        return found, None
+    except ChatAdminRequiredError:
+        return [], "ChatAdminRequiredError — lista non esposta"
+    except FloodWaitError as e:
+        await asyncio.sleep(e.seconds)
+        return [], f"FloodWaitError({e.seconds}s)"
+    except Exception as e:
+        return [], f"{type(e).__name__}: {e}"
+
+
+async def hunt_invite_peek(client: TelegramClient, target: str) -> dict:
+    """Peek private invite without requiring membership — sample participants."""
+    out = {
+        "invite_hash": None,
+        "status": None,
+        "title": None,
+        "about": None,
+        "participants_count": None,
+        "already_member": False,
+        "people": [],
+        "error": None,
+    }
+    invite_hash = _extract_invite_hash(target)
+    if not invite_hash:
+        out["status"] = "no_invite_hash"
+        out["error"] = "Target non è un link invite t.me/+..."
+        return out
+
+    out["invite_hash"] = invite_hash
+    try:
+        invite = await client(CheckChatInviteRequest(invite_hash))
+    except Exception as e:
+        out["status"] = "error"
+        out["error"] = f"{type(e).__name__}: {e}"
+        return out
+
+    if isinstance(invite, ChatInviteAlready):
+        out["status"] = "already_member"
+        out["already_member"] = True
+        chat = invite.chat
+        out["title"] = getattr(chat, "title", None)
+        out["participants_count"] = getattr(chat, "participants_count", None)
+        return out
+
+    if isinstance(invite, ChatInvitePeek):
+        out["status"] = "peek"
+        out["title"] = getattr(invite.chat, "title", None)
+        return out
+
+    if isinstance(invite, ChatInvite):
+        out["status"] = "preview"
+        out["title"] = invite.title
+        out["about"] = getattr(invite, "about", None)
+        out["participants_count"] = invite.participants_count
+        for u in invite.participants or []:
+            if isinstance(u, User):
+                out["people"].append(_user_row(u, source="invite_peek"))
+        return out
+
+    out["status"] = type(invite).__name__
+    return out
+
+
+async def hunt_admins_bots(client: TelegramClient, entity) -> dict:
+    """Try Admins + Bots participant filters."""
+    result = {"admins": [], "bots": [], "errors": {}}
+
+    admin_pairs, err = await _safe_participants(
+        client, entity, ChannelParticipantsAdmins(), label="admins", max_count=200
+    )
+    if err:
+        result["errors"]["admins"] = err
+    for u, p in admin_pairs:
+        result["admins"].append(_user_row(u, source="admins_filter", participant=p))
+
+    bot_pairs, err = await _safe_participants(
+        client, entity, ChannelParticipantsBots(), label="bots", max_count=200
+    )
+    if err:
+        result["errors"]["bots"] = err
+    for u, p in bot_pairs:
+        result["bots"].append(_user_row(u, source="bots_filter", role="bot", participant=p))
+
+    return result
+
+
+async def hunt_alphabet_search(
+    client: TelegramClient,
+    entity,
+    *,
+    max_per_char: int = 50,
+    chars: list[str] | None = None,
+) -> dict:
+    """Probe ChannelParticipantsSearch with single characters (classic enum bypass)."""
+    chars = chars or SEARCH_CHARS
+    out = {"people": [], "chars_hit": [], "chars_empty": [], "error": None, "stopped": False}
+    store: dict[int, dict] = {}
+
+    for ch in chars:
+        try:
+            result = await client(
+                GetParticipantsRequest(
+                    channel=entity,
+                    filter=ChannelParticipantsSearch(ch),
+                    offset=0,
+                    limit=max_per_char,
+                    hash=0,
+                )
+            )
+        except ChatAdminRequiredError:
+            out["error"] = "ChatAdminRequiredError — alphabet search bloccata"
+            out["stopped"] = True
+            break
+        except FloodWaitError as e:
+            console.print(f"[yellow] FloodWait {e.seconds}s su search '{ch}'[/yellow]")
+            await asyncio.sleep(e.seconds)
+            continue
+        except Exception as e:
+            out["error"] = f"{type(e).__name__}: {e}"
+            out["stopped"] = True
+            break
+
+        if not result.users:
+            out["chars_empty"].append(ch)
+        else:
+            out["chars_hit"].append(ch)
+            by_id = {p.user_id: p for p in result.participants}
+            for u in result.users:
+                _merge_person(
+                    store,
+                    _user_row(u, source=f"search:{ch}", participant=by_id.get(u.id)),
+                )
+        await asyncio.sleep(0.25)
+
+    out["people"] = list(store.values())
+    return out
+
+
+async def hunt_contacts_search(client: TelegramClient, query: str, *, limit: int = 20) -> dict:
+    """Global contacts.Search — finds public users/channels matching a token."""
+    out = {"query": query, "users": [], "chats": [], "error": None}
+    if not query or len(query.strip()) < 3:
+        out["error"] = "query troppo corta"
+        return out
+    try:
+        res = await client(SearchRequest(q=query.strip()[:100], limit=limit))
+    except FloodWaitError as e:
+        await asyncio.sleep(e.seconds)
+        out["error"] = f"FloodWaitError({e.seconds}s)"
+        return out
+    except Exception as e:
+        out["error"] = f"{type(e).__name__}: {e}"
+        return out
+
+    for u in res.users or []:
+        if isinstance(u, User):
+            out["users"].append(_user_row(u, source=f"contacts_search:{query}"))
+    for c in res.chats or []:
+        out["chats"].append(
+            {
+                "id": c.id,
+                "title": getattr(c, "title", None),
+                "username": getattr(c, "username", None),
+                "megagroup": getattr(c, "megagroup", None),
+                "broadcast": getattr(c, "broadcast", None),
+                "source": f"contacts_search:{query}",
+            }
+        )
+    return out
+
+
+async def hunt_mentions_from_channel(
+    client: TelegramClient,
+    entity,
+    about: str,
+    *,
+    message_limit: int = 150,
+) -> dict:
+    """Extract @mentions / mention_id from about + recent posts, resolve entities."""
+    out = {"raw": [], "resolved": [], "errors": []}
+    texts = [about or ""]
+    mention_ids: set[int] = set()
+    usernames: set[str] = set()
+
+    for p in extract_pivots_from_text(about or ""):
+        if p.get("username"):
+            usernames.add(p["username"].lstrip("@"))
+        if p.get("user_id"):
+            mention_ids.add(int(p["user_id"]))
+
+    count = 0
+    async for msg in client.iter_messages(entity, limit=message_limit):
+        count += 1
+        text = msg.message or ""
+        texts.append(text)
+        for m in AT_RE.finditer(text):
+            usernames.add(m.group(1))
+        if msg.entities:
+            for ent in msg.entities:
+                if isinstance(ent, MessageEntityMention):
+                    token = text[ent.offset : ent.offset + ent.length].lstrip("@")
+                    if token:
+                        usernames.add(token)
+                elif isinstance(ent, MessageEntityMentionName):
+                    mention_ids.add(ent.user_id)
+        if getattr(msg, "via_bot_id", None):
+            mention_ids.add(msg.via_bot_id)
+        await asyncio.sleep(0.03)
+
+    out["raw"] = {
+        "messages_scanned": count,
+        "usernames": sorted(usernames),
+        "mention_ids": sorted(mention_ids),
+    }
+
+    for uname in sorted(usernames)[:40]:
+        try:
+            ent = await client.get_entity(uname)
+            if isinstance(ent, User):
+                out["resolved"].append(_user_row(ent, source="mention:@"))
+            else:
+                out["resolved"].append(
+                    {
+                        "id": ent.id,
+                        "username": getattr(ent, "username", None),
+                        "title": getattr(ent, "title", None),
+                        "type": type(ent).__name__,
+                        "source": "mention:@",
+                        "role": "channel/chat",
+                    }
+                )
+        except Exception as e:
+            out["errors"].append({"username": uname, "error": f"{type(e).__name__}: {e}"})
+        await asyncio.sleep(0.15)
+
+    for uid in sorted(mention_ids)[:40]:
+        try:
+            ent = await client.get_entity(uid)
+            if isinstance(ent, User):
+                out["resolved"].append(_user_row(ent, source="mention_id"))
+        except Exception as e:
+            out["errors"].append({"user_id": uid, "error": f"{type(e).__name__}: {e}"})
+        await asyncio.sleep(0.15)
+
+    return out
+
+
+async def enrich_full_users(client: TelegramClient, people: list[dict], *, max_users: int = 25) -> list[dict]:
+    """Attach GetFullUser details (about, common_chats_count) to discovered users."""
+    enriched = []
+    for row in people[:max_users]:
+        entry = dict(row)
+        try:
+            inp = await client.get_input_entity(row["id"])
+            full = await client(GetFullUserRequest(inp))
+            fu = full.full_user
+            entry["full"] = {
+                "about": getattr(fu, "about", None),
+                "common_chats_count": getattr(fu, "common_chats_count", None),
+                "bot_info": bool(getattr(fu, "bot_info", None)),
+            }
+        except Exception as e:
+            entry["full_error"] = f"{type(e).__name__}: {e}"
+        enriched.append(entry)
+        await asyncio.sleep(0.2)
+    # keep the rest without full
+    if len(people) > max_users:
+        enriched.extend(people[max_users:])
+    return enriched
+
+
+async def probe_get_participant(
+    client: TelegramClient,
+    entity,
+    user_ids: list[int],
+) -> list[dict]:
+    """channels.GetParticipant — confirm whether a known user is in the channel."""
+    hits = []
+    for uid in user_ids[:50]:
+        try:
+            inp = await client.get_input_entity(uid)
+            res = await client(GetParticipantRequest(entity, inp))
+            p = res.participant
+            u = next((x for x in (res.users or []) if x.id == uid), None)
+            role = _role_of(p)
+            row = {
+                "id": uid,
+                "role": role,
+                "source": "get_participant",
+                "in_channel": True,
+            }
+            if u:
+                row.update(_user_row(u, source="get_participant", participant=p))
+            else:
+                meta = _admin_meta(p)
+                row["admin_title"] = meta.get("admin_title")
+                row["admin_rights"] = meta.get("admin_rights")
+            hits.append(row)
+        except UserNotParticipantError:
+            hits.append({"id": uid, "in_channel": False, "source": "get_participant"})
+        except ChatAdminRequiredError:
+            hits.append(
+                {
+                    "id": uid,
+                    "in_channel": None,
+                    "error": "ChatAdminRequiredError",
+                    "source": "get_participant",
+                }
+            )
+            break
+        except Exception as e:
+            hits.append(
+                {
+                    "id": uid,
+                    "in_channel": None,
+                    "error": f"{type(e).__name__}: {e}",
+                    "source": "get_participant",
+                }
+            )
+        await asyncio.sleep(0.2)
+    return hits
+
+
+_STOP_TOKENS = {
+    "http", "https", "telegram", "contact", "contatto", "channel", "group",
+    "gruppo", "canale", "start", "startbot", "info", "test", "official",
+    "ufficiale", "here", "link", "join", "chat", "news", "italia", "italy",
+    "restiamo", "restiamobot",
+}
+
+
+def _title_tokens(title: str, about: str) -> list[str]:
+    """Build high-signal search tokens — prefer @usernames / bot handles over words."""
+    scored: list[tuple[int, str]] = []
+    seen: set[str] = set()
+
+    def add(tok: str, bonus: int = 0):
+        tok = tok.strip().lstrip("@")
+        if not tok or len(tok) < 4:
+            return
+        low = tok.lower()
+        if low in seen or low in _STOP_TOKENS:
+            return
+        seen.add(low)
+        score = bonus
+        if tok.lower().endswith("bot") or "_bot" in low:
+            score += 5
+        if any(c.isdigit() for c in tok):
+            score += 3
+        if "_" in tok:
+            score += 2
+        if len(tok) >= 8:
+            score += 1
+        # penalize plain dictionary-ish words (no digit, no underscore)
+        if "_" not in tok and not any(c.isdigit() for c in tok) and not low.endswith("bot"):
+            score -= 2
+        if score >= 2:
+            scored.append((score, tok))
+
+    # Explicit @mentions / t.me usernames from about first
+    for p in extract_pivots_from_text(about or ""):
+        if p.get("username"):
+            add(p["username"], bonus=6)
+    for m in AT_RE.finditer(about or ""):
+        add(m.group(1), bonus=6)
+
+    # Title chunks (e.g. NoName057)
+    for t in re.findall(r"[A-Za-z][A-Za-z0-9_]{3,}", title or ""):
+        add(t, bonus=4)
+
+    # Remaining about tokens only if distinctive
+    for t in re.findall(r"[A-Za-z][A-Za-z0-9_]{4,}", about or ""):
+        add(t, bonus=0)
+
+    scored.sort(key=lambda x: (-x[0], -len(x[1])))
+    return [t for _, t in scored[:8]]
+
+
+async def gather_people_hunt(
+    client: TelegramClient,
+    target: str,
+    *,
+    join_invite: bool = False,
+    message_limit: int = 150,
+    alphabet: bool = True,
+    enrich: bool = True,
+) -> dict:
+    """Run the full people-hunt suite against a channel/group target."""
+    scraped_at = datetime.utcnow().isoformat() + "Z"
+    report = {
+        "queried_target": target,
+        "scraped_at": scraped_at,
+        "channel": {},
+        "invite_peek": {},
+        "admins_bots": {},
+        "alphabet_search": {},
+        "contacts_searches": [],
+        "mentions": {},
+        "participant_probes": [],
+        "people": [],
+        "notes": [],
+        "api_status": {},
+    }
+
+    # 1) Invite peek (works even before join)
+    console.print("[cyan][1/6] Invite peek (CheckChatInvite)...[/cyan]")
+    report["invite_peek"] = await hunt_invite_peek(client, target)
+    peek_people = report["invite_peek"].get("people") or []
+    if peek_people:
+        report["notes"].append(
+            f"Invite peek ha esposto {len(peek_people)} user sample senza essere admin."
+        )
+    elif report["invite_peek"].get("status") == "already_member":
+        report["notes"].append(
+            "Invite peek: già membro → Telegram non restituisce più lo sample "
+            "participants. Per catturarlo: CheckChatInvite PRIMA del join "
+            "(seconda sessione / account non ancora dentro)."
+        )
+    report["api_status"]["invite_peek"] = report["invite_peek"].get("status")
+
+    # 2) Resolve entity (join if needed)
+    console.print("[cyan][2/6] Resolve channel entity...[/cyan]")
+    try:
+        entity = await resolve_entity(client, target, join_invite=join_invite)
+    except Exception as e:
+        report["notes"].append(f"Resolve fallito: {type(e).__name__}: {e}")
+        # Still return invite-peek people
+        store: dict[int, dict] = {}
+        for row in peek_people:
+            _merge_person(store, row)
+        report["people"] = list(store.values())
+        return report
+
+    about = ""
+    if isinstance(entity, Channel):
+        full = await client(GetFullChannelRequest(entity))
+        fc = full.full_chat
+        about = getattr(fc, "about", None) or ""
+        report["channel"] = {
+            "id": entity.id,
+            "title": entity.title,
+            "username": entity.username,
+            "broadcast": bool(entity.broadcast),
+            "megagroup": bool(entity.megagroup),
+            "participants_count": getattr(fc, "participants_count", None),
+            "can_view_participants": bool(getattr(fc, "can_view_participants", False)),
+            "about": about,
+            "linked_chat_id": getattr(fc, "linked_chat_id", None),
+        }
+        if entity.broadcast and not report["channel"]["can_view_participants"]:
+            report["notes"].append(
+                "Broadcast + members nascosti: enum classica impossibile — "
+                "people-hunt usa path alternativi."
+            )
+    else:
+        report["channel"] = {
+            "id": getattr(entity, "id", None),
+            "title": getattr(entity, "title", None) or getattr(entity, "first_name", None),
+            "type": type(entity).__name__,
+        }
+
+    store: dict[int, dict] = {}
+    for row in peek_people:
+        _merge_person(store, row)
+
+    # 3) Admins + bots filters
+    console.print("[cyan][3/6] Admins + Bots filters...[/cyan]")
+    if isinstance(entity, Channel):
+        ab = await hunt_admins_bots(client, entity)
+        report["admins_bots"] = {
+            "admins_count": len(ab["admins"]),
+            "bots_count": len(ab["bots"]),
+            "errors": ab["errors"],
+            "admins": ab["admins"],
+            "bots": ab["bots"],
+        }
+        report["api_status"]["admins_filter"] = (
+            "ok" if ab["admins"] else ab["errors"].get("admins", "empty")
+        )
+        report["api_status"]["bots_filter"] = (
+            "ok" if ab["bots"] else ab["errors"].get("bots", "empty")
+        )
+        for row in ab["admins"] + ab["bots"]:
+            _merge_person(store, row)
+        if ab["admins"]:
+            report["notes"].append(f"Admins filter OK → {len(ab['admins'])} staff.")
+        if ab["bots"]:
+            report["notes"].append(f"Bots filter OK → {len(ab['bots'])} bot.")
+    else:
+        report["api_status"]["admins_filter"] = "skipped_not_channel"
+        report["api_status"]["bots_filter"] = "skipped_not_channel"
+
+    # 4) Alphabet search probe
+    console.print("[cyan][4/6] Alphabet search probe...[/cyan]")
+    if alphabet and isinstance(entity, Channel):
+        alpha = await hunt_alphabet_search(client, entity)
+        report["alphabet_search"] = {
+            "chars_hit": alpha["chars_hit"],
+            "chars_empty_sample": alpha["chars_empty"][:10],
+            "people_count": len(alpha["people"]),
+            "error": alpha["error"],
+            "people": alpha["people"],
+        }
+        report["api_status"]["alphabet_search"] = (
+            "ok" if alpha["people"] else (alpha["error"] or "empty")
+        )
+        for row in alpha["people"]:
+            _merge_person(store, row)
+        if alpha["people"]:
+            report["notes"].append(
+                f"Alphabet search ha trovato {len(alpha['people'])} identità "
+                f"(chars hit: {''.join(alpha['chars_hit'][:20])})."
+            )
+    else:
+        report["api_status"]["alphabet_search"] = "skipped"
+
+    # 5) contacts.Search on title tokens
+    console.print("[cyan][5/6] contacts.Search su token titolo/about...[/cyan]")
+    title = report["channel"].get("title") or ""
+    tokens = _title_tokens(title, about)
+    # Target string extras only if distinctive (digits / underscore / *bot)
+    for extra in re.findall(r"[A-Za-z][A-Za-z0-9_]{3,}", target):
+        low = extra.lower()
+        if low in _STOP_TOKENS or low in {t.lower() for t in tokens}:
+            continue
+        if any(c.isdigit() for c in extra) or "_" in extra or low.endswith("bot"):
+            tokens.append(extra)
+    tokens = tokens[:6]
+    for tok in tokens:
+        cs = await hunt_contacts_search(client, tok, limit=15)
+        report["contacts_searches"].append(cs)
+        for row in cs.get("users") or []:
+            _merge_person(store, row)
+        await asyncio.sleep(0.35)
+    report["api_status"]["contacts_search"] = f"{len(tokens)} queries"
+
+    # 6) Mentions from about + posts
+    console.print("[cyan][6/6] Mention harvest + resolve...[/cyan]")
+    if isinstance(entity, Channel):
+        mentions = await hunt_mentions_from_channel(
+            client, entity, about, message_limit=message_limit
+        )
+        report["mentions"] = mentions
+        for row in mentions.get("resolved") or []:
+            if "is_bot" in row or row.get("role") in ("user", "bot", "admin", "creator"):
+                _merge_person(store, row)
+        report["api_status"]["mentions"] = (
+            f"{len(mentions.get('resolved') or [])} resolved"
+        )
+
+    # Optional: GetParticipant probe on discovered IDs
+    discovered_ids = list(store.keys())
+    if discovered_ids and isinstance(entity, Channel):
+        console.print(
+            f"[cyan] Probe GetParticipant su {min(len(discovered_ids), 50)} id noti...[/cyan]"
+        )
+        probes = await probe_get_participant(client, entity, discovered_ids)
+        report["participant_probes"] = probes
+        for p in probes:
+            if p.get("in_channel") and p.get("id"):
+                _merge_person(
+                    store,
+                    {
+                        "id": p["id"],
+                        "username": p.get("username"),
+                        "first_name": p.get("first_name") or "",
+                        "last_name": p.get("last_name") or "",
+                        "is_bot": p.get("is_bot", False),
+                        "verified": p.get("verified", False),
+                        "scam": p.get("scam", False),
+                        "fake": p.get("fake", False),
+                        "role": p.get("role") or "user",
+                        "admin_title": p.get("admin_title"),
+                        "admin_rights": p.get("admin_rights"),
+                        "source": "get_participant",
+                    },
+                )
+        confirmed = sum(1 for p in probes if p.get("in_channel") is True)
+        if confirmed:
+            report["notes"].append(
+                f"GetParticipant ha confermato {confirmed} utenti presenti nel canale."
+            )
+
+    people = list(store.values())
+    if enrich and people:
+        console.print(f"[cyan] Enrich GetFullUser su max 25 profili...[/cyan]")
+        people = await enrich_full_users(client, people, max_users=25)
+
+    rank = {"creator": 0, "admin": 1, "bot": 2, "user": 3, "member": 3, "channel/chat": 4}
+    people.sort(
+        key=lambda m: (
+            rank.get(m.get("role"), 9),
+            (m.get("username") or "").lower(),
+        )
+    )
+    report["people"] = people
+    if not people:
+        report["notes"].append(
+            "Nessuna identità recuperata. Su broadcast chiusi restano: "
+            "OSINT esterno (TGStat/Telemetr), discussion group se compare, "
+            "o privilege escalation admin."
+        )
+    return report
+
+
+def display_people_hunt(report: dict):
+    """Rich report for people-hunt results."""
+    ch = report.get("channel") or {}
+    console.print(
+        Panel(
+            f"[bold cyan]People Hunt: {ch.get('title') or report.get('queried_target')}[/bold cyan]\n"
+            f"id={ch.get('id')}  ·  broadcast={ch.get('broadcast')}  ·  "
+            f"megagroup={ch.get('megagroup')}  ·  "
+            f"can_view_participants={ch.get('can_view_participants')}\n"
+            f"people_found=[bold]{len(report.get('people') or [])}[/bold]",
+            border_style="magenta",
+        )
+    )
+
+    # API status matrix
+    st = Table(title="API status", box=box.ROUNDED)
+    st.add_column("Path", style="cyan")
+    st.add_column("Esito")
+    for k, v in (report.get("api_status") or {}).items():
+        st.add_row(k, str(v))
+    console.print(st)
+
+    for note in report.get("notes") or []:
+        console.print(f"[yellow]• {note}[/yellow]")
+
+    peek = report.get("invite_peek") or {}
+    if peek.get("status"):
+        console.print(
+            f"[dim]Invite peek: status={peek.get('status')}  "
+            f"title={peek.get('title')}  "
+            f"count≈{peek.get('participants_count')}  "
+            f"sample={len(peek.get('people') or [])}[/dim]"
+        )
+
+    people = report.get("people") or []
+    if not people:
+        console.print("[yellow] Nessuna identità aggregata.[/yellow]")
+        return
+
+    table = Table(title=f"Identità aggregate ({len(people)})", box=box.ROUNDED)
+    table.add_column("#", style="dim", width=4, justify="right")
+    table.add_column("Role", style="magenta", width=10)
+    table.add_column("ID", style="cyan")
+    table.add_column("Username", style="green")
+    table.add_column("Name")
+    table.add_column("Sources", style="dim")
+    table.add_column("About", style="white")
+
+    for i, m in enumerate(people[:60], 1):
+        uname = f"@{m['username']}" if m.get("username") else "-"
+        name = f"{m.get('first_name', '')} {m.get('last_name', '')}".strip() or (
+            m.get("title") or "-"
+        )
+        about = ""
+        if isinstance(m.get("full"), dict):
+            about = (m["full"].get("about") or "")[:40]
+        table.add_row(
+            str(i),
+            str(m.get("role") or "?"),
+            str(m.get("id")),
+            uname,
+            name[:28],
+            ",".join((m.get("sources") or [m.get("source") or "?"])[:3]),
+            about or "-",
+        )
+    console.print(table)
+    if len(people) > 60:
+        console.print(f"[dim]… altri {len(people) - 60} in JSON.[/dim]")

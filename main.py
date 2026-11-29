@@ -2,7 +2,7 @@
 """
 PunkGram — HackerPunk Telegram OSINT Toolkit
 ============================================
-Version : 0.1.0-test (base di test)
+Version : 0.2.0-test (people-hunt)
 Author  : @hackerpunk — PhD Curzi Fernando L.
 Lab     : HackerPunk Lab
 
@@ -93,7 +93,7 @@ def resolve_target(target: str | None) -> str:
 )
 @click.pass_context
 def cli(ctx):
-    """PunkGram v0.1.0-test — HackerPunk Telegram OSINT Toolkit.
+    """PunkGram v0.2.0-test — HackerPunk Telegram OSINT Toolkit.
 
     \b
     Avvio semplice:  python main.py
@@ -105,6 +105,7 @@ def cli(ctx):
       python main.py messages -t @somepublicgroup --limit 5
       python main.py media    -t @somepublicgroup --limit 2
       python main.py channel-intel -t 'https://t.me/+INVITE'
+      python main.py people-hunt   -t 'https://t.me/+INVITE'
       python main.py config
     """
     if ctx.invoked_subcommand is None:
@@ -167,7 +168,7 @@ def menu():
         choice = click.prompt(
             "\nScegli un numero",
             type=click.Choice(
-                ["0", "1", "2", "3", "4", "5", "6", "7", "8"],
+                ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
                 case_sensitive=False,
             ),
             default="1",
@@ -178,17 +179,17 @@ def menu():
             ui.ok("Arrivederci.")
             return
 
-        if choice == "7":
+        if choice == "8":
             click.echo(CREDITS)
             click.pause(info="Premi INVIO per tornare al menu...")
             continue
 
-        if choice == "8":
+        if choice == "9":
             ui.configure_env_wizard()
             click.pause(info="Premi INVIO per tornare al menu...")
             continue
 
-        if choice == "6":
+        if choice == "7":
             try:
                 asyncio.run(_run_test_connection())
             except Exception as e:
@@ -203,6 +204,7 @@ def menu():
             "3": ui.PLACEHOLDERS["messages"],
             "4": ui.PLACEHOLDERS["media"],
             "5": ui.PLACEHOLDERS["intel"],
+            "6": ui.PLACEHOLDERS["people"],
         }
         titles = {
             "1": "PROFILE",
@@ -210,6 +212,7 @@ def menu():
             "3": "MESSAGES",
             "4": "MEDIA",
             "5": "CHANNEL-INTEL",
+            "6": "PEOPLE-HUNT",
         }
 
         ui.section(titles[choice], "Inserisci il target da analizzare")
@@ -295,6 +298,24 @@ def menu():
                         join_invite=join_invite,
                         limit=limit,
                         linked_members=200,
+                        output=None,
+                        force_save=False,
+                        no_save=False,
+                    )
+                )
+            elif choice == "6":
+                limit = ui.prompt_int("Post da scansionare per mention", 150)
+                alphabet = ui.prompt_yes_no(
+                    "Eseguire alphabet search (più lento, a-z0-9)?",
+                    default=True,
+                )
+                asyncio.run(
+                    _run_people_hunt(
+                        target=target,
+                        join_invite=join_invite,
+                        limit=limit,
+                        alphabet=alphabet,
+                        enrich=True,
                         output=None,
                         force_save=False,
                         no_save=False,
@@ -431,13 +452,27 @@ async def _run_members(
             ui.tip("Fallback intel disabilitato (--no-intel).")
             return
 
-        ui.step(2, 2, "Channel-intel consigliato")
+        ui.step(2, 3, "Channel-intel consigliato")
         await ui.offer_channel_intel(
             client,
             target,
             join_invite=join_invite,
             intel_limit=intel_limit,
             linked_member_limit=min(max_members, 500),
+            output=output,
+            force_save=force_save,
+            no_save=no_save,
+            default_yes=True,
+            slug=slug,
+        )
+        ui.step(3, 3, "People-hunt consigliato")
+        await ui.offer_people_hunt(
+            client,
+            target,
+            join_invite=join_invite,
+            message_limit=intel_limit,
+            alphabet=True,
+            enrich=True,
             output=output,
             force_save=force_save,
             no_save=no_save,
@@ -572,6 +607,45 @@ async def _run_channel_intel(
     )
 
 
+async def _run_people_hunt(
+    target, join_invite, limit, alphabet, enrich, output, force_save, no_save
+):
+    from modules.people_hunt import gather_people_hunt, display_people_hunt
+
+    ui.banner()
+    ui.section(
+        "PEOPLE-HUNT",
+        "Path API alternate per admin / user / bot su canali tipo NoName "
+        "(invite peek, bots, alphabet search, contacts.Search, mentions, GetParticipant).",
+    )
+    ui.tip(ui.PLACEHOLDERS["people"])
+    ui.tip(f"Target → {target}")
+
+    await utils.init_db()
+
+    async def work(client):
+        ui.step(1, 2, "People-hunt suite")
+        return await gather_people_hunt(
+            client,
+            target,
+            join_invite=join_invite,
+            message_limit=limit,
+            alphabet=alphabet,
+            enrich=enrich,
+        )
+
+    report = await _with_client(work)
+    ui.step(2, 2, "Report")
+    display_people_hunt(report)
+    ui.maybe_save_json(
+        report,
+        f"output/people_hunt_{safe_target_slug(target)}.json",
+        output=output,
+        force_save=force_save,
+        no_save=no_save,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Click commands
 # ---------------------------------------------------------------------------
@@ -643,6 +717,30 @@ def channel_intel(target, join_invite, limit, linked_members, output, force_save
     asyncio.run(
         _run_channel_intel(
             target, join_invite, limit, linked_members, output, force_save, no_save
+        )
+    )
+
+
+@cli.command("people-hunt")
+@target_option()
+@join_option()
+@click.option("--limit", "-l", default=150, show_default=True, help="Post da scansionare per mention")
+@click.option("--no-alphabet", is_flag=True, default=False, help="Salta alphabet search")
+@click.option("--no-enrich", is_flag=True, default=False, help="Salta GetFullUser")
+@save_options()
+def people_hunt(target, join_invite, limit, no_alphabet, no_enrich, output, force_save, no_save):
+    """[6] Admin/user/bot hunt via API alternate (broadcast / invite / NoName)."""
+    target = resolve_target(target)
+    asyncio.run(
+        _run_people_hunt(
+            target,
+            join_invite,
+            limit,
+            alphabet=not no_alphabet,
+            enrich=not no_enrich,
+            output=output,
+            force_save=force_save,
+            no_save=no_save,
         )
     )
 
