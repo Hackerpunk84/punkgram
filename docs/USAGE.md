@@ -1,5 +1,20 @@
 # PunkGram — Guida d’uso
 
+## Video demo
+
+Registrazione live su `@Team1914_official` (profile → members → messages → media → channel-intel → track):
+
+![Demo live PunkGram](video/punkgram-team1914.gif)
+
+- **MP4:** [punkgram-team1914.mp4](video/punkgram-team1914.mp4)
+- **Dettagli / comandi:** [VIDEO.md](VIDEO.md)
+
+<video controls width="100%" src="video/punkgram-team1914.mp4">
+  <a href="video/punkgram-team1914.mp4">Scarica il video demo</a>
+</video>
+
+---
+
 ## Avvio
 
 ```bash
@@ -16,7 +31,7 @@ All’avvio compare il logo ASCII **PunkGram** e il menu numerato.
 
 ## Configurazione `.env`
 
-Dal menu scegli **[9] CONFIG .ENV**, oppure:
+Dal menu scegli **[11] CONFIG**, oppure:
 
 ```bash
 python punkgram.py config
@@ -31,7 +46,7 @@ Inserisci:
 | `PHONE` | `+39333...` | Formato internazionale |
 | `SESSION_NAME` | `punkgram-session` | File `.session` locale |
 
-Poi **[7] TEST CONNESSIONE** per verificare il login (codice SMS / 2FA al primo avvio).
+Poi **[9] TEST** per verificare il login (codice SMS / 2FA al primo avvio).
 
 ![Setup](screenshots/03-setup.png)
 

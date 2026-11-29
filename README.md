@@ -16,6 +16,16 @@
 
 ---
 
+## Video demo
+
+Live run su **`@Team1914_official`** — profile, members, messages, media, channel-intel, track:
+
+[![Demo PunkGram @Team1914_official](docs/video/punkgram-team1914.gif)](docs/video/punkgram-team1914.mp4)
+
+📥 [Scarica MP4](docs/video/punkgram-team1914.mp4) · 📖 [Scheda video](docs/VIDEO.md) · 🎙 [Asciinema cast](docs/video/punkgram-team1914.cast)
+
+---
+
 ## Screenshot
 
 ### Menu principale
@@ -180,30 +190,21 @@ punkgram/
 │   ├── cybercrime.py
 │   └── channel_track.py
 ├── docs/
-│   ├── USAGE.md
+│   ├── USAGE.md         # Guida d’uso (+ video embed)
+│   ├── VIDEO.md         # Scheda demo live
 │   ├── screenshots/
-│   └── video/           # Video esplicativo moduli
-│       ├── punkgram-moduli.mp4
-│       └── make_modules_video.py
+│   └── video/
+│       ├── punkgram-team1914.mp4
+│       ├── punkgram-team1914.gif
+│       ├── punkgram-team1914.cast
+│       └── demo_team1914.sh
 ├── ROADMAP_API.txt
 ├── BUSINESS_PLAN.md
 ├── LICENSE
 └── requirements.txt
 ```
 
-### Video demo (tool reale)
-
-Registrazione live di PunkGram su `@Team1914_official` (profile → members → messages → media → channel-intel → track):
-
-```bash
-xdg-open docs/video/punkgram-team1914.mp4
-# oppure
-xdg-open docs/video/punkgram-moduli.mp4
-
-# ri-registra la demo
-bash docs/video/demo_team1914.sh          # run locale
-# asciinema + agg: vedi docs/video/demo_team1914.sh
-```
+Documentazione video: [`docs/VIDEO.md`](docs/VIDEO.md) · guida: [`docs/USAGE.md`](docs/USAGE.md)
 
 ---
 
