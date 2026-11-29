@@ -5,7 +5,7 @@
 ```bash
 cd punkgram
 source venv/bin/activate
-python main.py
+python punkgram.py
 ```
 
 All’avvio compare il logo ASCII **PunkGram** e il menu numerato.
@@ -19,7 +19,7 @@ All’avvio compare il logo ASCII **PunkGram** e il menu numerato.
 Dal menu scegli **[9] CONFIG .ENV**, oppure:
 
 ```bash
-python main.py config
+python punkgram.py config
 ```
 
 Inserisci:
@@ -50,7 +50,7 @@ https://t.me/+INVITEHASH
 Per invite privati non ancora accettati:
 
 ```bash
-python main.py people-hunt -t 'https://t.me/+HASH' --join-invite
+python punkgram.py people-hunt -t 'https://t.me/+HASH' --join-invite
 ```
 
 ---

@@ -1,6 +1,12 @@
 """Credits: @hackerpunk — PhD Curzi Fernando L."""
+from __future__ import annotations
+
+import asyncio
+import fcntl
+import os
 import re
-from urllib.parse import urlparse
+import sqlite3
+from pathlib import Path
 
 from telethon import TelegramClient
 from telethon.errors import (
@@ -19,10 +25,50 @@ import config
 
 console = Console()
 
+# Exclusive lock so two PunkGram processes don't fight over the same .session SQLite
+_session_lock_fd = None
+
+
+def _session_lock_path() -> Path:
+    return Path(f"{config.SESSION_NAME}.lock")
+
+
+def acquire_session_lock() -> None:
+    """Non-blocking exclusive flock on SESSION_NAME.lock."""
+    global _session_lock_fd
+    if _session_lock_fd is not None:
+        return
+    path = _session_lock_path()
+    fd = open(path, "w", encoding="utf-8")
+    try:
+        fcntl.flock(fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fd.close()
+        raise RuntimeError(
+            f"Session locked — another PunkGram/Telethon process is using "
+            f"«{config.SESSION_NAME}.session». Close the other menu/CLI and retry."
+        )
+    fd.write(f"pid={os.getpid()}\n")
+    fd.flush()
+    _session_lock_fd = fd
+
+
+def release_session_lock() -> None:
+    global _session_lock_fd
+    if _session_lock_fd is None:
+        return
+    try:
+        fcntl.flock(_session_lock_fd.fileno(), fcntl.LOCK_UN)
+        _session_lock_fd.close()
+    except Exception:
+        pass
+    _session_lock_fd = None
+
 
 def get_client() -> TelegramClient:
     """Return a configured Telethon client instance."""
     config.require_config()
+    acquire_session_lock()
     return TelegramClient(
         config.SESSION_NAME,
         config.API_ID,
@@ -34,20 +80,44 @@ def get_client() -> TelegramClient:
 
 
 async def start_client(client: TelegramClient) -> TelegramClient:
-    """Start the client and handle 2FA if needed."""
-    await client.start(phone=config.PHONE)
-
-    if not await client.is_user_authorized():
-        await client.send_code_request(config.PHONE)
-        code = input("Enter the code you received on Telegram: ")
+    """Connect with session-lock retries; skip phone re-login if already authorized."""
+    last_err: Exception | None = None
+    for attempt in range(1, 6):
         try:
-            await client.sign_in(config.PHONE, code)
-        except SessionPasswordNeededError:
-            pw = input("2FA enabled. Enter your password: ")
-            await client.sign_in(password=pw)
+            await client.connect()
+            if not await client.is_user_authorized():
+                await client.send_code_request(config.PHONE)
+                code = input("Enter the code you received on Telegram: ")
+                try:
+                    await client.sign_in(config.PHONE, code)
+                except SessionPasswordNeededError:
+                    pw = input("2FA enabled. Enter your password: ")
+                    await client.sign_in(password=pw)
+            console.print("[green]Client connected.[/green]")
+            return client
+        except sqlite3.OperationalError as e:
+            last_err = e
+            if "locked" not in str(e).lower():
+                release_session_lock()
+                raise
+            console.print(
+                f"[yellow] Session DB busy (attempt {attempt}/5). "
+                f"Waiting… close other PunkGram instances if this persists.[/yellow]"
+            )
+            try:
+                await client.disconnect()
+            except Exception:
+                pass
+            await asyncio.sleep(1.2 * attempt)
+        except Exception:
+            release_session_lock()
+            raise
 
-    print("Client connected.")
-    return client
+    release_session_lock()
+    raise RuntimeError(
+        f"Could not open Telegram session «{config.SESSION_NAME}.session» "
+        f"(database locked). Close other running PunkGram/Telethon processes."
+    ) from last_err
 
 
 def normalize_target(target: str) -> list[str]:

@@ -72,6 +72,13 @@ async def init_db():
                 PRIMARY KEY (message_id, source_target)
             )""")
         await db.commit()
+    # Channel fingerprint tables (TGStat-style tracking)
+    try:
+        from modules.channel_track import ensure_track_tables
+
+        await ensure_track_tables()
+    except Exception as e:
+        log(f"channel_track tables defer: {e}", "warning")
     log(f"Database ready at {DB_PATH}")
 
 

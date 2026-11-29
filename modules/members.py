@@ -10,8 +10,9 @@ from rich.table import Table
 from rich import box
 from telethon import TelegramClient
 from telethon.errors import ChatAdminRequiredError, FloodWaitError
-from telethon.tl.functions.channels import GetParticipantsRequest
+from telethon.tl.functions.channels import GetFullChannelRequest, GetParticipantsRequest
 from telethon.tl.types import (
+    Channel,
     ChannelParticipantsAdmins,
     ChannelParticipantsSearch,
     ChannelParticipantAdmin,
@@ -257,6 +258,21 @@ async def scrape_members(
         return []
 
     scraped_at = datetime.utcnow().isoformat() + "Z"
+
+    # Short-circuit: broadcast channels with hidden participants cannot be enumerated
+    if isinstance(entity, Channel) and bool(entity.broadcast):
+        try:
+            full = await client(GetFullChannelRequest(entity))
+            can_view = bool(getattr(full.full_chat, "can_view_participants", False))
+        except Exception:
+            can_view = False
+        if not can_view:
+            console.print(
+                "[yellow] Broadcast channel with hidden participants — "
+                "member/admin list not exposed via API. Skipping scrape "
+                "(use channel-intel / people-hunt / track instead).[/yellow]"
+            )
+            return []
 
     # 1) Explicit admin/creator pull (does not rely on appearing in search pages)
     console.print("[cyan] Fetching group administrators / creator...[/cyan]")

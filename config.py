@@ -13,11 +13,12 @@ API_ID: int | None = None
 API_HASH: str | None = None
 PHONE: str | None = None
 SESSION_NAME: str = "osint_session"
+LANGUAGE: str = "en"
 
 
 def reload_config(env_path: Path | None = None) -> dict:
     """(Re)load .env into process env + module globals."""
-    global API_ID, API_HASH, PHONE, SESSION_NAME
+    global API_ID, API_HASH, PHONE, SESSION_NAME, LANGUAGE
     path = env_path or ENV_PATH
     load_dotenv(path, override=True)
 
@@ -26,12 +27,22 @@ def reload_config(env_path: Path | None = None) -> dict:
     API_HASH = (os.getenv("API_HASH") or "").strip() or None
     PHONE = (os.getenv("PHONE") or "").strip() or None
     SESSION_NAME = (os.getenv("SESSION_NAME") or "osint_session").strip() or "osint_session"
+    raw_lang = (os.getenv("LANGUAGE") or "en").strip().lower()
+    LANGUAGE = raw_lang if raw_lang in ("en", "it") else "en"
+
+    try:
+        import i18n
+
+        i18n.set_lang(LANGUAGE)
+    except Exception:
+        pass
 
     return {
         "API_ID": API_ID,
         "API_HASH": API_HASH,
         "PHONE": PHONE,
         "SESSION_NAME": SESSION_NAME,
+        "LANGUAGE": LANGUAGE,
         "env_path": str(path),
         "configured": bool(API_ID and API_HASH and PHONE),
     }
@@ -42,15 +53,15 @@ def require_config() -> None:
     cfg = reload_config()
     if not cfg["configured"]:
         raise RuntimeError(
-            "Credenziali Telegram mancanti. "
-            "Avvia il menu e scegli [8] CONFIG .ENV "
+            "Telegram credentials missing. "
+            "Start the menu and choose [11] CONFIG .ENV "
             f"(file: {cfg['env_path']})"
         )
 
 
 def mask_secret(value: str | None, keep: int = 4) -> str:
     if not value:
-        return "(non impostato)"
+        return "(not set)"
     if len(value) <= keep * 2:
         return "*" * len(value)
     return value[:keep] + "…" + value[-keep:]
@@ -73,11 +84,12 @@ def read_env_file(env_path: Path | None = None) -> dict[str, str]:
 def write_env_file(values: dict[str, str], env_path: Path | None = None) -> Path:
     """Write .env atomically with stable key order."""
     path = env_path or ENV_PATH
-    order = ["API_ID", "API_HASH", "PHONE", "SESSION_NAME"]
+    order = ["API_ID", "API_HASH", "PHONE", "SESSION_NAME", "LANGUAGE"]
     lines = [
         "# PunkGram (punkgram) — Telegram credentials",
-        "# Genera API_ID / API_HASH su https://my.telegram.org/apps",
-        "# Configurabile dal menu: python main.py → [8] CONFIG .ENV",
+        "# Get API_ID / API_HASH at https://my.telegram.org/apps",
+        "# Configure from menu: python punkgram.py → [11] CONFIG .ENV",
+        "# LANGUAGE=en|it",
         "",
     ]
     for key in order:

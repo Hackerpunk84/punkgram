@@ -2,7 +2,7 @@
 """
 PunkGram — HackerPunk Telegram OSINT Toolkit
 ============================================
-Version : 0.2.0-test (people-hunt)
+Version : 0.3.0-test (cybercrime + channel fingerprints)
 Author  : @hackerpunk — PhD Curzi Fernando L.
 Lab     : HackerPunk Lab
 
@@ -18,6 +18,7 @@ from datetime import datetime
 
 import click
 
+import i18n
 import ui
 import utils
 from client import get_client, start_client
@@ -53,7 +54,7 @@ def target_option():
         "-t",
         required=False,
         default=None,
-        help=f"Target — {ui.PLACEHOLDERS['target']}",
+        help="Target — @user | t.me/name | t.me/+INVITE | title",
     )
 
 
@@ -62,15 +63,15 @@ def join_option():
         "--join-invite",
         is_flag=True,
         default=False,
-        help="Entra automaticamente in un link privato t.me/+INVITE",
+        help="Auto-join private invite t.me/+INVITE",
     )
 
 
 def save_options():
     def wrapper(fn):
-        fn = click.option("--output", "-o", default=None, help="Salva JSON qui (salta il prompt)")(fn)
-        fn = click.option("--save", "force_save", is_flag=True, default=False, help="Salva JSON senza chiedere")(fn)
-        fn = click.option("--no-save", is_flag=True, default=False, help="Non salvare mai il JSON")(fn)
+        fn = click.option("--output", "-o", default=None, help="Save JSON here (skip prompt)")(fn)
+        fn = click.option("--save", "force_save", is_flag=True, default=False, help="Save JSON without asking")(fn)
+        fn = click.option("--no-save", is_flag=True, default=False, help="Never save JSON")(fn)
         return fn
     return wrapper
 
@@ -78,7 +79,7 @@ def save_options():
 def resolve_target(target: str | None) -> str:
     if target:
         return target.strip()
-    ui.section("Target", "Inserisci il soggetto da analizzare")
+    ui.section("Target", i18n.t("insert_subject"))
     return ui.prompt_target()
 
 
@@ -93,20 +94,24 @@ def resolve_target(target: str | None) -> str:
 )
 @click.pass_context
 def cli(ctx):
-    """PunkGram v0.2.0-test — HackerPunk Telegram OSINT Toolkit.
+    """PunkGram v0.3.0-test — HackerPunk Telegram OSINT Toolkit.
 
     \b
-    Avvio semplice:  python main.py
+    Avvio semplice:  python punkgram.py
     (logo + menu numerato)
 
     Comandi diretti (opzionali):
-      python main.py profile  -t @username
-      python main.py members  -t @somepublicgroup --max-members 5
-      python main.py messages -t @somepublicgroup --limit 5
-      python main.py media    -t @somepublicgroup --limit 2
-      python main.py channel-intel -t 'https://t.me/+INVITE'
-      python main.py people-hunt   -t 'https://t.me/+INVITE'
-      python main.py config
+      python punkgram.py profile  -t @username
+      python punkgram.py members  -t @somepublicgroup --max-members 5
+      python punkgram.py messages -t @somepublicgroup --limit 5
+      python punkgram.py media    -t @somepublicgroup --limit 2
+      python punkgram.py channel-intel -t 'https://t.me/+INVITE'
+      python punkgram.py people-hunt   -t 'https://t.me/+INVITE'
+      python punkgram.py cybercrime --pack hacktivism
+      python punkgram.py track add -t @canale
+      python punkgram.py track list
+      python punkgram.py track resolve -i CHANNEL_ID
+      python punkgram.py config
     """
     if ctx.invoked_subcommand is None:
         ctx.invoke(menu)
@@ -121,9 +126,32 @@ def show_credits():
 
 @cli.command("config")
 def config_cmd():
-    """Wizard interattivo per configurare il file .env."""
+    """Interactive wizard to configure the .env file."""
     ui.banner()
     ui.configure_env_wizard()
+
+
+@cli.command("lang")
+@click.argument("code", required=False, default=None)
+def lang_cmd(code):
+    """Set UI language: en | it (persisted in .env)."""
+    import config
+
+    ui.banner()
+    if code:
+        code = code.lower()
+        if code not in ("en", "it"):
+            ui.err("Use: en | it")
+            return
+        i18n.set_lang(code)
+        current = config.read_env_file()
+        current["LANGUAGE"] = code
+        if not current.get("SESSION_NAME"):
+            current["SESSION_NAME"] = config.SESSION_NAME or "osint_session"
+        config.write_env_file(current)
+        ui.ok(i18n.t("lang_saved", lang=code))
+    else:
+        ui.configure_language_wizard()
 
 
 async def _run_test_connection():
@@ -144,67 +172,156 @@ async def _run_test_connection():
 
 @cli.command("menu")
 def menu():
-    """Menu numerato — interfaccia principale del toolkit."""
+    """Numbered menu — main toolkit UI."""
     import config
 
     # First-run / incomplete credentials → offer setup immediately
     cfg = config.reload_config()
     if not cfg["configured"]:
         ui.banner()
-        ui.warn("Credenziali .env mancanti o incomplete.")
+        ui.warn(i18n.t("env_missing"))
         ui.show_env_status()
-        if ui.prompt_yes_no("Configurare ora .env dal wizard?", default=True):
+        if ui.prompt_yes_no(i18n.t("env_setup_now"), default=True):
             ui.configure_env_wizard()
 
     while True:
         ui.banner()
         cfg = config.reload_config()
         if cfg["configured"]:
-            ui.tip(f".env OK — PHONE={cfg['PHONE']}  SESSION={cfg['SESSION_NAME']}")
+            ui.tip(i18n.t("env_ok", phone=cfg["PHONE"], session=cfg["SESSION_NAME"]))
         else:
-            ui.warn(".env incompleto — usa [8] CONFIG .ENV prima dei moduli OSINT")
+            ui.warn(i18n.t("env_incomplete"))
         ui.show_main_menu()
 
-        choice = click.prompt(
-            "\nScegli un numero",
-            type=click.Choice(
-                ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
-                case_sensitive=False,
-            ),
+        choice = ui.prompt_choice(
+            i18n.t("choose_option"),
+            choices=["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"],
             default="1",
-            show_choices=False,
         )
 
         if choice == "0":
-            ui.ok("Arrivederci.")
+            ui.ok(i18n.t("goodbye"))
             return
 
-        if choice == "8":
+        if choice == "10":
             click.echo(CREDITS)
-            click.pause(info="Premi INVIO per tornare al menu...")
+            click.pause(info=i18n.t("press_enter"))
+            continue
+
+        if choice == "11":
+            ui.configure_env_wizard()
+            click.pause(info=i18n.t("press_enter"))
+            continue
+
+        if choice == "12":
+            ui.configure_language_wizard()
+            click.pause(info=i18n.t("press_enter"))
             continue
 
         if choice == "9":
-            ui.configure_env_wizard()
-            click.pause(info="Premi INVIO per tornare al menu...")
-            continue
-
-        if choice == "7":
             try:
                 asyncio.run(_run_test_connection())
             except Exception as e:
-                ui.err(f"Test fallito: {e}")
-            click.pause(info="Premi INVIO per tornare al menu...")
+                ui.err(i18n.t("test_fail", e=e))
+            click.pause(info=i18n.t("press_enter"))
             continue
 
-        # --- moduli che richiedono target ---
+        if choice == "7":
+            from modules.cybercrime import KEYWORD_PACKS
+
+            ph = ui.PLACEHOLDERS()
+            ui.section("CYBERCRIME", i18n.t("cyber_sub"))
+            ui.tip(ph["cybercrime"])
+            ui.tip(i18n.t("cyber_packs", packs=", ".join(KEYWORD_PACKS.keys()) + ", all"))
+            pack = ui.prompt_str("Pack", default="hacktivism", show_default=True)
+            extra = ui.prompt_str(
+                i18n.t("cyber_extra"),
+                default="",
+                empty_hint=ui.guide(i18n.t("empty_none")),
+            )
+            extra_list = [x.strip() for x in extra.split(",") if x.strip()]
+            max_q = ui.prompt_int(i18n.t("cyber_max_q"), 8)
+            do_fp = ui.prompt_yes_no(i18n.t("cyber_fp"), default=True)
+            try:
+                asyncio.run(
+                    _run_cybercrime(
+                        pack=pack,
+                        extra=extra_list,
+                        max_queries=max_q,
+                        fingerprint=do_fp,
+                        use_global=True,
+                        output=None,
+                        force_save=False,
+                        no_save=False,
+                    )
+                )
+            except Exception as e:
+                ui.err(i18n.t("error", e=e))
+            click.echo("")
+            if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
+                ui.ok(i18n.t("goodbye"))
+                return
+            continue
+
+        if choice == "8":
+            ph = ui.PLACEHOLDERS()
+            ui.section("TRACK", i18n.t("track_sub"))
+            ui.tip(ph["track"])
+            action = ui.prompt_str(
+                i18n.t("track_action"),
+                default="list",
+                show_default=True,
+                empty_hint=ui.guide("[add|list|resolve|show]"),
+            ).lower()
+            if action not in ("add", "list", "resolve", "show"):
+                action = "list"
+            try:
+                if action == "list":
+                    asyncio.run(_run_track_list(label=None))
+                elif action == "add":
+                    target = ui.prompt_target(example=i18n.t("track_example"))
+                    join_invite = ui.ask_join_if_needed(target)
+                    labels = ui.prompt_str(
+                        i18n.t("track_labels"),
+                        default="watched",
+                        show_default=True,
+                    )
+                    label_list = [x.strip() for x in labels.split(",") if x.strip()]
+                    asyncio.run(
+                        _run_track_add(
+                            target=target,
+                            join_invite=join_invite,
+                            labels=label_list,
+                            output=None,
+                            force_save=True,
+                            no_save=False,
+                        )
+                    )
+                elif action in ("resolve", "show"):
+                    cid = ui.prompt_int(i18n.t("track_id"), 0)
+                    if not cid:
+                        ui.err(i18n.t("track_id_req"))
+                    elif action == "show":
+                        asyncio.run(_run_track_show(cid))
+                    else:
+                        asyncio.run(_run_track_resolve(cid))
+            except Exception as e:
+                ui.err(i18n.t("error", e=e))
+            click.echo("")
+            if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
+                ui.ok(i18n.t("goodbye"))
+                return
+            continue
+
+        # --- modules that need a target ---
+        ph = ui.PLACEHOLDERS()
         examples = {
-            "1": ui.PLACEHOLDERS["profile"],
-            "2": ui.PLACEHOLDERS["members"],
-            "3": ui.PLACEHOLDERS["messages"],
-            "4": ui.PLACEHOLDERS["media"],
-            "5": ui.PLACEHOLDERS["intel"],
-            "6": ui.PLACEHOLDERS["people"],
+            "1": ph["profile"],
+            "2": ph["members"],
+            "3": ph["messages"],
+            "4": ph["media"],
+            "5": ph["intel"],
+            "6": ph["people"],
         }
         titles = {
             "1": "PROFILE",
@@ -215,7 +332,7 @@ def menu():
             "6": "PEOPLE-HUNT",
         }
 
-        ui.section(titles[choice], "Inserisci il target da analizzare")
+        ui.section(titles[choice], i18n.t("enter_target"))
         target = ui.prompt_target(example=examples[choice])
         join_invite = ui.ask_join_if_needed(target)
 
@@ -232,7 +349,7 @@ def menu():
                     )
                 )
             elif choice == "2":
-                max_members = ui.prompt_int("Max members da raccogliere", 5)
+                max_members = ui.prompt_int(i18n.t("max_members"), 5)
                 asyncio.run(
                     _run_members(
                         target=target,
@@ -249,12 +366,12 @@ def menu():
                     )
                 )
             elif choice == "3":
-                limit = ui.prompt_int("Quanti messaggi scaricare", 5)
-                keyword = click.prompt(
-                    "Filtro keyword (vuoto = nessuno)",
+                limit = ui.prompt_int(i18n.t("msg_limit"), 5)
+                keyword = ui.prompt_str(
+                    i18n.t("msg_keyword"),
                     default="",
-                    show_default=False,
-                ).strip() or None
+                    empty_hint=ui.guide(i18n.t("empty_none")),
+                ) or None
                 asyncio.run(
                     _run_messages(
                         target=target,
@@ -271,9 +388,9 @@ def menu():
                     )
                 )
             elif choice == "4":
-                limit = ui.prompt_int("Quanti media scaricare", 2)
-                output_dir = click.prompt(
-                    "Cartella output media",
+                limit = ui.prompt_int(i18n.t("media_limit"), 2)
+                output_dir = ui.prompt_str(
+                    i18n.t("media_dir"),
                     default="output/media",
                     show_default=True,
                 )
@@ -291,7 +408,7 @@ def menu():
                     )
                 )
             elif choice == "5":
-                limit = ui.prompt_int("Post da analizzare", 200)
+                limit = ui.prompt_int(i18n.t("intel_posts"), 200)
                 asyncio.run(
                     _run_channel_intel(
                         target=target,
@@ -304,11 +421,8 @@ def menu():
                     )
                 )
             elif choice == "6":
-                limit = ui.prompt_int("Post da scansionare per mention", 150)
-                alphabet = ui.prompt_yes_no(
-                    "Eseguire alphabet search (più lento, a-z0-9)?",
-                    default=True,
-                )
+                limit = ui.prompt_int(i18n.t("people_posts"), 150)
+                alphabet = ui.prompt_yes_no(i18n.t("people_alphabet"), default=True)
                 asyncio.run(
                     _run_people_hunt(
                         target=target,
@@ -322,11 +436,11 @@ def menu():
                     )
                 )
         except Exception as e:
-            ui.err(f"Errore: {e}")
+            ui.err(i18n.t("error", e=e))
 
         click.echo("")
-        if not ui.prompt_yes_no("Tornare al menu principale?", default=True):
-            ui.ok("Arrivederci.")
+        if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
+            ui.ok(i18n.t("goodbye"))
             return
 
 
@@ -335,13 +449,19 @@ def menu():
 # ---------------------------------------------------------------------------
 
 async def _with_client(coro_factory):
-    """Start Telethon once, run work, always disconnect (avoids session locks)."""
+    """Start Telethon once, run work, always disconnect + release session flock."""
+    from client import release_session_lock
+
     client = get_client()
-    await start_client(client)
     try:
+        await start_client(client)
         return await coro_factory(client)
     finally:
-        await client.disconnect()
+        try:
+            await client.disconnect()
+        except Exception:
+            pass
+        release_session_lock()
 
 
 async def _run_profile(target, join_invite, output, force_save, no_save, db):
@@ -349,7 +469,7 @@ async def _run_profile(target, join_invite, output, force_save, no_save, db):
 
     ui.banner()
     ui.section("PROFILE", f"Target → {target}")
-    ui.tip(ui.PLACEHOLDERS["profile"])
+    ui.tip(ui.PLACEHOLDERS()["profile"])
 
     await utils.init_db()
 
@@ -395,7 +515,7 @@ async def _run_members(
         "MEMBERS",
         "Enumera iscritti/admin. Su canali broadcast la lista può essere nascosta.",
     )
-    ui.tip(ui.PLACEHOLDERS["members"])
+    ui.tip(ui.PLACEHOLDERS()["members"])
     ui.tip(f"Target → {target}  ·  max={max_members}")
 
     slug = safe_target_slug(target)
@@ -490,7 +610,7 @@ async def _run_messages(
 
     ui.banner()
     ui.section("MESSAGES", f"Target → {target}  ·  limit={limit}")
-    ui.tip(ui.PLACEHOLDERS["messages"])
+    ui.tip(ui.PLACEHOLDERS()["messages"])
 
     since_dt = datetime.fromisoformat(since) if since else None
     until_dt = datetime.fromisoformat(until) if until else None
@@ -537,7 +657,7 @@ async def _run_media(
 
     ui.banner()
     ui.section("MEDIA", f"Target → {target}  ·  limit={limit}")
-    ui.tip(ui.PLACEHOLDERS["media"])
+    ui.tip(ui.PLACEHOLDERS()["media"])
 
     await utils.init_db()
 
@@ -580,7 +700,7 @@ async def _run_channel_intel(
         "CHANNEL-INTEL",
         "Modulo avanzato per canali broadcast / members nascosti.",
     )
-    ui.tip(ui.PLACEHOLDERS["intel"])
+    ui.tip(ui.PLACEHOLDERS()["intel"])
     ui.tip(f"Target → {target}")
 
     await utils.init_db()
@@ -618,7 +738,7 @@ async def _run_people_hunt(
         "Path API alternate per admin / user / bot su canali tipo NoName "
         "(invite peek, bots, alphabet search, contacts.Search, mentions, GetParticipant).",
     )
-    ui.tip(ui.PLACEHOLDERS["people"])
+    ui.tip(ui.PLACEHOLDERS()["people"])
     ui.tip(f"Target → {target}")
 
     await utils.init_db()
@@ -644,6 +764,109 @@ async def _run_people_hunt(
         force_save=force_save,
         no_save=no_save,
     )
+
+
+async def _run_cybercrime(
+    pack, extra, max_queries, fingerprint, use_global, output, force_save, no_save
+):
+    from modules.cybercrime import discover_cybercrime, display_cybercrime
+
+    ui.banner()
+    ui.section(
+        "CYBERCRIME",
+        f"pack={pack}  ·  max_queries={max_queries}  ·  fingerprint={fingerprint}",
+    )
+    await utils.init_db()
+
+    async def work(client):
+        ui.step(1, 2, "Keyword discovery")
+        return await discover_cybercrime(
+            client,
+            pack=pack,
+            extra_queries=extra or None,
+            use_global=use_global,
+            max_queries=max_queries,
+            fingerprint=fingerprint,
+        )
+
+    report = await _with_client(work)
+    ui.step(2, 2, "Report")
+    display_cybercrime(report)
+    ui.maybe_save_json(
+        report,
+        f"output/cybercrime_{pack}.json",
+        output=output,
+        force_save=force_save,
+        no_save=no_save,
+    )
+
+
+async def _run_track_add(target, join_invite, labels, output, force_save, no_save):
+    from modules.channel_track import build_fingerprint, save_fingerprint, display_fingerprint
+
+    ui.banner()
+    ui.section("TRACK ADD", f"Target → {target}")
+    await utils.init_db()
+
+    async def work(client):
+        ui.step(1, 2, "Build fingerprint")
+        fp = await build_fingerprint(
+            client, target, join_invite=join_invite, labels=labels
+        )
+        await save_fingerprint(fp, source="track_add")
+        return fp
+
+    fp = await _with_client(work)
+    ui.step(2, 2, "Report")
+    display_fingerprint(fp)
+    ui.ok(f"Fingerprint salvato → channel_id={fp.get('channel_id')}")
+    ui.maybe_save_json(
+        fp,
+        f"output/fingerprint_{fp.get('channel_id')}.json",
+        output=output,
+        force_save=force_save,
+        no_save=no_save,
+    )
+
+
+async def _run_track_list(label=None):
+    from modules.channel_track import list_fingerprints, display_track_list
+
+    ui.banner()
+    ui.section("TRACK LIST", "Fingerprint in SQLite")
+    await utils.init_db()
+    rows = await list_fingerprints(label=label)
+    display_track_list(rows)
+    if not rows:
+        ui.warn("Nessuna firma in DB. Usa track add o cybercrime con fingerprint.")
+
+
+async def _run_track_show(channel_id: int):
+    from modules.channel_track import get_fingerprint, display_fingerprint
+
+    ui.banner()
+    await utils.init_db()
+    fp = await get_fingerprint(channel_id)
+    if not fp:
+        ui.err(f"Nessun fingerprint per id={channel_id}")
+        return
+    display_fingerprint(fp)
+
+
+async def _run_track_resolve(channel_id: int):
+    from modules.channel_track import resolve_tracked, display_resolve
+
+    ui.banner()
+    ui.section("TRACK RESOLVE", f"Ri-trova channel_id={channel_id}")
+    await utils.init_db()
+
+    async def work(client):
+        ui.step(1, 2, "Re-resolve suite")
+        return await resolve_tracked(client, channel_id)
+
+    result = await _with_client(work)
+    ui.step(2, 2, "Report")
+    display_resolve(result)
 
 
 # ---------------------------------------------------------------------------
@@ -781,6 +1004,81 @@ def media(target, join_invite, limit, output_dir, no_exif, preview, output, forc
             target, join_invite, limit, output_dir, no_exif, preview, output, force_save, no_save
         )
     )
+
+
+@cli.command("cybercrime")
+@click.option(
+    "--pack",
+    "-p",
+    default="hacktivism",
+    show_default=True,
+    help="ransomware|stealers|access|carding|ddos|leaks|hacktivism|malware|all|custom",
+)
+@click.option("--query", "-q", multiple=True, help="Query extra (ripetibile)")
+@click.option("--max-queries", default=10, show_default=True)
+@click.option("--no-global", is_flag=True, default=False, help="Solo contacts.Search")
+@click.option("--no-fingerprint", is_flag=True, default=False, help="Non salvare firme")
+@save_options()
+def cybercrime(pack, query, max_queries, no_global, no_fingerprint, output, force_save, no_save):
+    """[7] Discovery canali cybercrime / threat-intel + fingerprint opzionale."""
+    asyncio.run(
+        _run_cybercrime(
+            pack=pack,
+            extra=list(query),
+            max_queries=max_queries,
+            fingerprint=not no_fingerprint,
+            use_global=not no_global,
+            output=output,
+            force_save=force_save,
+            no_save=no_save,
+        )
+    )
+
+
+@cli.group()
+def track():
+    """[8] Fingerprint canali + ri-resolve (stile TGStat)."""
+
+
+@track.command("add")
+@target_option()
+@join_option()
+@click.option("--label", "-L", multiple=True, default=["watched"], help="Label firma")
+@save_options()
+def track_add(target, join_invite, label, output, force_save, no_save):
+    """Registra fingerprint di un canale."""
+    target = resolve_target(target)
+    asyncio.run(
+        _run_track_add(
+            target,
+            join_invite,
+            list(label) or ["watched"],
+            output,
+            force_save if force_save or output else True,
+            no_save,
+        )
+    )
+
+
+@track.command("list")
+@click.option("--label", "-L", default=None, help="Filtra per label")
+def track_list(label):
+    """Elenca fingerprint salvati."""
+    asyncio.run(_run_track_list(label=label))
+
+
+@track.command("show")
+@click.option("--id", "-i", "channel_id", required=True, type=int)
+def track_show(channel_id):
+    """Mostra fingerprint per channel_id."""
+    asyncio.run(_run_track_show(channel_id))
+
+
+@track.command("resolve")
+@click.option("--id", "-i", "channel_id", required=True, type=int)
+def track_resolve(channel_id):
+    """Ri-trova un canale dalla firma salvata."""
+    asyncio.run(_run_track_resolve(channel_id))
 
 
 if __name__ == "__main__":

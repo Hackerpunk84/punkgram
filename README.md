@@ -6,7 +6,7 @@
 
 | | |
 |---|---|
-| **Version** | `v0.2.0-test` |
+| **Version** | `v0.3.0-test` |
 | **Author** | [@hackerpunk](https://github.com/) — PhD Curzi Fernando L. |
 | **Lab** | HackerPunk Lab |
 | **License** | [MIT](LICENSE) |
@@ -42,9 +42,12 @@
 | 4 | `media` | Download media + EXIF / GPS |
 | 5 | `channel-intel` | Pivot broadcast: linked chat, bot, firme, dialog correlati |
 | 6 | `people-hunt` | Path API alternate per admin/user su canali tipo NoName |
-| 7 | test | Verifica sessione Telethon |
-| 9 | `config` | Wizard `.env` (API_ID / API_HASH / PHONE / SESSION) |
+| 7 | `cybercrime` | Discovery canali threat-intel (keyword packs) |
+| 8 | `track` | Fingerprint canale + ri-resolve (stile TGStat) |
+| 9 | test | Verifica sessione Telethon |
+| 11 | `config` | Wizard `.env` (API_ID / API_HASH / PHONE / SESSION) |
 
+Business / monetizzazione: [`BUSINESS_PLAN.md`](BUSINESS_PLAN.md)  
 Dettaglio API e roadmap: [`ROADMAP_API.txt`](ROADMAP_API.txt).
 
 ---
@@ -65,7 +68,7 @@ pip install -r requirements.txt
 2. Configura `.env`:
 
 ```bash
-python main.py config
+python punkgram.py config
 # oppure menu → [9] CONFIG .ENV
 ```
 
@@ -81,7 +84,7 @@ SESSION_NAME=punkgram-session
 3. Verifica login:
 
 ```bash
-python main.py
+python punkgram.py
 # menu → [7] TEST CONNESSIONE
 ```
 
@@ -92,18 +95,18 @@ python main.py
 ### Menu interattivo
 
 ```bash
-python main.py
+python punkgram.py
 ```
 
 ### Comandi diretti
 
 ```bash
-python main.py profile  -t @username
-python main.py members  -t @somepublicgroup --max-members 50
-python main.py messages -t @somepublicgroup --limit 20
-python main.py media    -t @somepublicgroup --limit 5
-python main.py channel-intel -t 'https://t.me/+INVITE' --join-invite
-python main.py people-hunt   -t 'https://t.me/+INVITE' --join-invite --save
+python punkgram.py profile  -t @username
+python punkgram.py members  -t @somepublicgroup --max-members 50
+python punkgram.py messages -t @somepublicgroup --limit 20
+python punkgram.py media    -t @somepublicgroup --limit 5
+python punkgram.py channel-intel -t 'https://t.me/+INVITE' --join-invite
+python punkgram.py people-hunt   -t 'https://t.me/+INVITE' --join-invite --save
 ```
 
 ### Formati target
@@ -114,6 +117,20 @@ python main.py people-hunt   -t 'https://t.me/+INVITE' --join-invite --save
 - `'Titolo canale'` (se già nei dialog della sessione)
 
 ---
+
+## Cybercrime discovery + channel track
+
+```bash
+# Keyword packs (ransomware, stealers, hacktivism, …)
+python punkgram.py cybercrime --pack hacktivism --max-queries 8 --save
+
+# Registra firma (ID stabile + about/content hashes + username history)
+python punkgram.py track add -t '@canale' -L watched
+python punkgram.py track list
+python punkgram.py track resolve -i CHANNEL_ID
+```
+
+Dopo rename/`@username` rimosso, `track resolve` prova: entity id → username history → `contacts.Search` → `SearchGlobal` su snippet.
 
 ## People-hunt (broadcast chiusi)
 
@@ -127,7 +144,7 @@ Su canali `broadcast=True` con `can_view_participants=False` la member list non 
 6. **GetParticipant** / **GetFullUser**
 
 ```bash
-python main.py people-hunt -t 'https://t.me/+HASH' --join-invite -o output/people.json --save
+python punkgram.py people-hunt -t 'https://t.me/+HASH' --join-invite -o output/people.json --save
 ```
 
 ---
@@ -147,8 +164,9 @@ I path `output/`, `logs/`, `*.session`, `.env` sono in `.gitignore`.
 
 ```
 punkgram/
-├── main.py              # CLI + menu
+├── punkgram.py          # CLI + menu (entry point)
 ├── ui.py                # Branding / menu / prompt
+├── i18n.py              # EN/IT strings
 ├── client.py            # Telethon client + resolve target/invite
 ├── config.py            # .env wizard
 ├── utils.py             # JSON / SQLite helpers
@@ -158,11 +176,30 @@ punkgram/
 │   ├── messages.py
 │   ├── media.py
 │   ├── channel_intel.py
-│   └── people_hunt.py
-├── docs/screenshots/    # Screenshot documentazione
+│   ├── people_hunt.py
+│   ├── cybercrime.py
+│   └── channel_track.py
+├── docs/
+│   ├── USAGE.md
+│   ├── screenshots/
+│   └── video/           # Video esplicativo moduli
+│       ├── punkgram-moduli.mp4
+│       └── make_modules_video.py
 ├── ROADMAP_API.txt
+├── BUSINESS_PLAN.md
 ├── LICENSE
 └── requirements.txt
+```
+
+### Video esplicativo
+
+Guida visuale a tutti i moduli (IT):
+
+```bash
+# riproduci
+xdg-open docs/video/punkgram-moduli.mp4
+# oppure rigenera le slide
+python docs/video/make_modules_video.py
 ```
 
 ---
@@ -173,6 +210,7 @@ punkgram/
 |-----|------|
 | `v0.1.0-test` | Baseline: profile, members, messages, media, channel-intel |
 | `v0.2.0-test` | People-hunt + roadmap API |
+| `v0.3.0-test` | Cybercrime discovery + channel fingerprints (TGStat-style) |
 
 Release tarball locali (non versionati): `releases/punkgram-v*.tar.gz`.
 

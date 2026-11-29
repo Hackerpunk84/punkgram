@@ -1,7 +1,9 @@
-PunkGram — roadmap API / moduli (post v0.2.0-test)
+PunkGram — roadmap API / moduli (post v0.3.0-test)
 ==================================================
 Baseline salvata: git tag v0.1.0-test + releases/punkgram-v0.1.0-test.tar.gz
-Corrente:        v0.2.0-test (people-hunt)
+v0.2.0-test:     people-hunt
+Corrente:        v0.3.0-test (cybercrime + channel fingerprints)
+Business:        BUSINESS_PLAN.md (monetizzazione Pro / Team / training)
 
 IMPLEMENTATO in people-hunt
 ---------------------------
@@ -13,6 +15,14 @@ IMPLEMENTATO in people-hunt
 [x] mention harvest + get_entity
 [x] users.GetFullUser                 → bio / common_chats
 [x] channels.GetParticipant           → conferma presenza id noti
+
+IMPLEMENTATO in v0.3 (cybercrime + track)
+-----------------------------------------
+[x] Keyword packs cybercrime (ransomware/stealers/IAB/…)
+[x] contacts.Search + messages.SearchGlobal discovery
+[x] Channel fingerprint SQLite (id, username history, about_hash, content hashes)
+[x] track add / list / show / resolve (ri-trova dopo rename)
+[x] Auto-fingerprint da cybercrime hits
 
 PROSSIME ITERAZIONI (priorità per broadcast tipo NoName)
 --------------------------------------------------------
