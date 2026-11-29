@@ -18,7 +18,8 @@ IMPLEMENTATO in people-hunt
 
 IMPLEMENTATO in v0.3 (cybercrime + track)
 -----------------------------------------
-[x] Keyword packs cybercrime (ransomware/stealers/IAB/…)
+[x] Keyword packs cybercrime per categoria (cyber/crypto/drugs/weapons/documents/terrorism/fraud)
+    — esclusi pack CSAM / child-exploitation
 [x] contacts.Search + messages.SearchGlobal discovery
 [x] Channel fingerprint SQLite (id, username history, about_hash, content hashes)
 [x] track add / list / show / resolve (ri-trova dopo rename)

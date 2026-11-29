@@ -24,6 +24,8 @@ TOOL_VERSION = "0.3.0-test"
 TOOL_STAGE = "cybercrime hunt + channel fingerprints"
 AUTHOR = "@hackerpunk — PhD Curzi Fernando L."
 LAB = "HackerPunk Lab"
+BLOG_URL = "https://hackerpunk.it"
+GITHUB_URL = "https://github.com/Hackerpunk84/punkgram"
 
 NAME_CANDIDATES = [
     ("PunkGram", "current — HackerPunk + Telegram brand"),
@@ -33,14 +35,23 @@ NAME_CANDIDATES = [
     ("GramPunk", "inverted; less natural in CLI"),
 ]
 
-LOGO_ASCII = r"""
-██████╗ ██╗   ██╗███╗   ██╗██╗  ██╗ ██████╗ ██████╗  █████╗ ███╗   ███╗
-██╔══██╗██║   ██║████╗  ██║██║ ██╔╝██╔════╝ ██╔══██╗██╔══██╗████╗ ████║
-██████╔╝██║   ██║██╔██╗ ██║█████╔╝ ██║  ███╗██████╔╝███████║██╔████╔██║
-██╔═══╝ ██║   ██║██║╚██╗██║██╔═██╗ ██║   ██║██╔══██╗██╔══██║██║╚██╔╝██║
-██║     ╚██████╔╝██║ ╚████║██║  ██╗╚██████╔╝██║  ██║██║  ██║██║ ╚═╝ ██║
-╚═╝      ╚═════╝ ╚═╝  ╚═══╝╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝     ╚═╝
-"""
+# Split so only PUNK is violet; GRAM stays cyan
+LOGO_PUNK = [
+    "██████╗ ██╗   ██╗███╗   ██╗██╗  ██╗",
+    "██╔══██╗██║   ██║████╗  ██║██║ ██╔╝",
+    "██████╔╝██║   ██║██╔██╗ ██║█████╔╝ ",
+    "██╔═══╝ ██║   ██║██║╚██╗██║██╔═██╗ ",
+    "██║     ╚██████╔╝██║ ╚████║██║  ██╗",
+    "╚═╝      ╚═════╝ ╚═╝  ╚═══╝╚═╝  ╚═╝",
+]
+LOGO_GRAM = [
+    " ██████╗ ██████╗  █████╗ ███╗   ███╗",
+    "██╔════╝ ██╔══██╗██╔══██╗████╗ ████║",
+    "██║  ███╗██████╔╝███████║██╔████╔██║",
+    "██║   ██║██╔══██╗██╔══██║██║╚██╔╝██║",
+    "╚██████╔╝██║  ██║██║  ██║██║ ╚═╝ ██║",
+    " ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝     ╚═╝",
+]
 
 
 def PLACEHOLDERS() -> dict[str, str]:
@@ -53,9 +64,21 @@ def guide(text: str) -> str:
     return click.style(text, fg=GUIDE_FG, bold=True)
 
 
+def print_logo():
+    """ASCII logo: PUNK in violet/magenta, GRAM in cyan."""
+    for punk, gram in zip(LOGO_PUNK, LOGO_GRAM):
+        console.print(
+            Text.assemble(
+                (punk, "bold bright_magenta"),
+                (gram, "bold cyan"),
+            )
+        )
+
+
 def banner():
     """Startup logo + identity + author credits."""
-    console.print(Text(LOGO_ASCII, style="bold cyan"))
+    print_logo()
+    console.print()
 
     meta = Table.grid(padding=(0, 2))
     meta.add_column(style="bold white")
@@ -65,6 +88,8 @@ def banner():
     meta.add_row("Tagline", TOOL_TAGLINE)
     meta.add_row("Author", AUTHOR)
     meta.add_row("Lab", LAB)
+    meta.add_row("Blog", BLOG_URL)
+    meta.add_row("GitHub", GITHUB_URL)
     meta.add_row("Lang", i18n.get_lang().upper())
     meta.add_row("Mode", i18n.t("mode_lab"))
 
@@ -73,7 +98,10 @@ def banner():
             meta,
             border_style="cyan",
             box=box.DOUBLE,
-            title=f"[bold]{TOOL_NAME}[/bold]",
+            title=Text.assemble(
+                ("Punk", "bold bright_magenta"),
+                ("Gram", "bold cyan"),
+            ),
             subtitle="[dim]profile · members · messages · media · intel · people · cybercrime · track[/dim]",
             subtitle_align="left",
         )

@@ -24,16 +24,42 @@ from telethon.tl.types import Channel, InputMessagesFilterEmpty
 
 console = Console()
 
-# Curated threat-intel keyword packs (public search terms only)
+# ---------------------------------------------------------------------------
+# Keyword packs by category (public Telegram search terms — threat-intel only)
+# Explicitly excluded: CSAM / child-exploitation packs (not supported).
+# ---------------------------------------------------------------------------
+
+PACK_CATEGORIES: dict[str, list[str]] = {
+    "cyber": [
+        "ransomware",
+        "stealers",
+        "access",
+        "carding",
+        "ddos",
+        "leaks",
+        "malware",
+        "hacktivism",
+    ],
+    "crypto": ["crypto"],
+    "narcotics": ["drugs"],
+    "weapons": ["weapons"],
+    "documents": ["documents"],
+    "terrorism": ["terrorism"],
+    "fraud": ["fraud", "counterfeit"],
+}
+
 KEYWORD_PACKS: dict[str, list[str]] = {
+    # --- cyber ---
     "ransomware": [
         "ransomware",
         "lockbit",
-        "blackcat",
-        "alphv",
-        "cl0p",
+        "alphv ransomware",
+        "cl0p ransomware",
         "play ransomware",
         "data leak blog",
+        "ransom blog",
+        "conti leak",
+        "blackcat ransomware",
     ],
     "stealers": [
         "stealer logs",
@@ -41,7 +67,11 @@ KEYWORD_PACKS: dict[str, list[str]] = {
         "raccoon stealer",
         "vidar stealer",
         "lumma stealer",
-        "risepro",
+        "risepro stealer",
+        "meta stealer",
+        "aurora stealer",
+        "stealer log market",
+        "logs market stealer",
     ],
     "access": [
         "initial access broker",
@@ -49,42 +79,205 @@ KEYWORD_PACKS: dict[str, list[str]] = {
         "rdp shops",
         "cpanel access",
         "shell access sell",
+        "vpn access sell",
+        "ssh access market",
     ],
     "carding": [
         "carding",
         "cvv shop",
-        "fullz",
+        "fullz shop",
         "dumps shop",
+        "bin check carding",
+        "credit card shop",
+        "cvv market",
+        "carding market",
     ],
     "ddos": [
         "stresser",
         "booter",
         "ddos service",
         "ip stresser",
+        "layer7 ddos",
     ],
     "leaks": [
         "database leak",
         "breach forum",
         "combolist",
         "ultra leaks",
-    ],
-    "hacktivism": [
-        "NoName057",
-        "killnet",
-        "ddosia",
-        "pro-russian hacktivist",
+        "cloud leak",
+        "data dump telegram",
     ],
     "malware": [
         "rat telegram",
         "c2 panel",
         "malware market",
         "exploit kit",
+        "crypter service",
+        "botnet sell",
+    ],
+    "hacktivism": [
+        "NoName057",
+        "killnet",
+        "ddosia",
+        "pro-russian hacktivist",
+        "anonymous sud",
+        "hacktivist channel",
+    ],
+    # --- crypto (illicit / dark markets) ---
+    "crypto": [
+        "mixer crypto",
+        "bitcoin mixer",
+        "tumbler btc",
+        "crypto laundering",
+        "darknet market crypto",
+        "usdt otc anonymous",
+        "crypto drain",
+        "seed phrase stealer",
+        "wallet drainer",
+        "ransomware payment btc",
+        "monero mixer",
+        "crypto scam panel",
+    ],
+    # --- narcotics ---
+    # Avoid vague queries ("plug telegram", bare "drop") — Telegram returns cybersec noise.
+    "drugs": [
+        "cocaine shop",
+        "cocaine vendor",
+        "mdma shop",
+        "mdma vendor",
+        "cannabis delivery",
+        "weed shop telegram",
+        "narcotics market",
+        "ketamine shop",
+        "heroin vendor",
+        "drug market darknet",
+        "narcotic shop",
+        "lsd shop telegram",
+        # multilingual surface (Telegram EU/CIS)
+        "наркотики магазин",
+        "кокаин купить",
+        "мефедрон магазин",
+        "cannabis shop",
+        "weed delivery",
+    ],
+    # --- weapons ---
+    "weapons": [
+        "gun shop telegram",
+        "weapons market",
+        "firearm sell",
+        "ammo shop",
+        "illegal guns",
+        "arms dealer telegram",
+        "knife shop illegal",
+        "weapon vendor",
+    ],
+    # --- fake / forged documents ---
+    "documents": [
+        "fake passport",
+        "fake id card",
+        "forged documents",
+        "fake driving license",
+        "passport scan sell",
+        "id template shop",
+        "fake visa",
+        "counterfeit papers",
+        "document forgery",
+        "clone id telegram",
+    ],
+    # --- terrorism / extremism recruitment & propaganda (OSINT surface) ---
+    "terrorism": [
+        "terrorist propaganda",
+        "extremist channel",
+        "jihadist media",
+        "terror recruitment",
+        "bomb making channel",
+        "extremist manifesto",
+        "violent extremism",
+        "terror cell telegram",
+    ],
+    # --- fraud / other illicit ---
+    "fraud": [
+        "phishing kit",
+        "scam panel",
+        "bank log sell",
+        "otp bot",
+        "sim swap service",
+        "romance scam",
+        "fake invoice fraud",
+        "payroll fraud",
+        "business email compromise",
+        "account takeover shop",
+    ],
+    "counterfeit": [
+        "counterfeit money",
+        "fake euro notes",
+        "fake dollar bills",
+        "replica luxury shop",
+        "fake luxury telegram",
+        "counterfeit goods market",
     ],
 }
 
 
 def list_packs() -> dict[str, list[str]]:
     return {k: list(v) for k, v in KEYWORD_PACKS.items()}
+
+
+def pack_names() -> list[str]:
+    return list(KEYWORD_PACKS.keys())
+
+
+def category_for_pack(pack: str) -> str:
+    for cat, packs in PACK_CATEGORIES.items():
+        if pack in packs:
+            return cat
+    return "other"
+
+
+def list_packs_by_category() -> dict[str, dict[str, list[str]]]:
+    """{category: {pack: keywords}} preserving PACK_CATEGORIES order."""
+    out: dict[str, dict[str, list[str]]] = {}
+    for cat, packs in PACK_CATEGORIES.items():
+        block: dict[str, list[str]] = {}
+        for p in packs:
+            if p in KEYWORD_PACKS:
+                block[p] = list(KEYWORD_PACKS[p])
+        if block:
+            out[cat] = block
+    # any pack not listed in categories
+    known = {p for ps in PACK_CATEGORIES.values() for p in ps}
+    orphan = {p: list(KEYWORD_PACKS[p]) for p in KEYWORD_PACKS if p not in known}
+    if orphan:
+        out["other"] = orphan
+    return out
+
+
+def print_packs_catalog() -> None:
+    """Pretty-print packs grouped by category (menu / CLI help)."""
+    table = Table(title="Cybercrime keyword packs", box=box.ROUNDED, expand=True)
+    table.add_column("Category", style="bold magenta", no_wrap=True)
+    table.add_column("Pack", style="bold cyan", no_wrap=True)
+    table.add_column("#", justify="right", style="dim", width=4)
+    table.add_column("Sample keywords", style="white")
+    for cat, packs in list_packs_by_category().items():
+        first = True
+        for name, kws in packs.items():
+            sample = ", ".join(kws[:4])
+            if len(kws) > 4:
+                sample += f" … (+{len(kws) - 4})"
+            table.add_row(
+                cat if first else "",
+                name,
+                str(len(kws)),
+                sample,
+            )
+            first = False
+        table.add_row("", "", "", "")
+    console.print(table)
+    console.print(
+        "[dim]Use --pack NAME | all | custom. "
+        "CSAM / child-exploitation packs are not available.[/dim]"
+    )
 
 
 def resolve_queries(
@@ -95,7 +288,10 @@ def resolve_queries(
     out: list[tuple[str, str]] = []
     if pack and pack != "all":
         if pack not in KEYWORD_PACKS:
-            raise ValueError(f"Pack sconosciuto: {pack}. Usa: {', '.join(KEYWORD_PACKS)}")
+            raise ValueError(
+                f"Pack sconosciuto: {pack}. "
+                f"Categorie/pack: {', '.join(pack_names())}, all, custom"
+            )
         for q in KEYWORD_PACKS[pack]:
             out.append((pack, q))
     elif pack == "all" or pack is None:
@@ -133,6 +329,212 @@ def _chat_row(chat, *, pack: str, query: str, source: str) -> dict:
         "fake": bool(getattr(chat, "fake", False)),
         "verified": bool(getattr(chat, "verified", False)),
     }
+
+
+# Tokens that SHOULD appear in title/username for a hit to count (per pack).
+# Telegram Search is fuzzy — without this, packs return unrelated popular channels.
+PACK_RELEVANCE: dict[str, list[str]] = {
+    # --- cyber ---
+    "ransomware": [
+        "ransomware", "ransom", "lockbit", "alphv", "cl0p", "clop",
+        "conti", "play ransom", "ransomhub", "leak blog", "data leak", "extortion",
+        "akira ransom", "royal ransom", "black basta",
+        "blackcat ransom", "blackcat leak", "black cat ransom",
+    ],
+    "stealers": [
+        "stealer", "stealers", "redline", "raccoon", "vidar", "lumma", "risepro",
+        "aurora stealer", "meta stealer", "log market", "logs shop", "stealer log",
+        "raccoon stealer", "redline stealer",
+    ],
+    "access": [
+        "initial access", "access broker", "iab", "rdp shop", "rdp access",
+        "cpanel", "shell access", "ssh access", "vpn access", "vps access",
+        "rdp sell", "access market", "compromised access",
+    ],
+    "carding": [
+        "carding", "carder", "cvv", "fullz", "dumps", "bin check", "bins ",
+        "credit card", "cc shop", "cvv shop", "dump shop", "card shop",
+    ],
+    "ddos": [
+        "ddos", "stresser", "booter", "ip stresser", "layer7", "layer 7",
+        "dos service", "ddos service", "boot service",
+    ],
+    "leaks": [
+        "leak", "leaks", "breach", "combolist", "combo list", "data dump",
+        "database leak", "cloud leak", "ultra leak", "breach forum", "dump db",
+    ],
+    "malware": [
+        "malware", "rat ", "remote access", "c2 panel", "c&c", "crypter",
+        "exploit kit", "botnet", "payload", "trojan", "backdoor", "loader",
+        "asyncrat", "njrat", "quasar",
+    ],
+    "hacktivism": [
+        "hacktivist", "hacktivism", "noname", "noname057", "killnet", "ddosia",
+        "anonymous", "pro-russian", "prorussian", "it army", "cyber army",
+        "opisrael", "oprussia", "ddosiar",
+    ],
+    # --- illicit / other ---
+    "crypto": [
+        "mixer", "tumbler", "launder", "drainer", "drain", "seed phrase",
+        "monero", "xmr", "btc mixer", "usdt otc", "crypto scam", "wallet steal",
+        "crypto launder", "tornado", "coin join", "coinjoin",
+    ],
+    "drugs": [
+        "drug", "drugs", "cocaine", "coke", "mdma", "ecstasy", "cannabis", "weed",
+        "marijuana", "ganja", "heroin", "ketamine", "keta", "lsd", "narcotic",
+        "narcotics", "opioid", "fentanyl", "meth", "amphetamine", "hashish",
+        "psychedelic", "shroom", "mushroom", "xanax", "oxycontin", "street pharma",
+        "мефедрон", "кокаин", "наркот", "гашиш", "амфетамин",
+    ],
+    "weapons": [
+        "gun shop", "guns shop", "weapon", "weapons", "firearm", "ammunition",
+        "ammo shop", "ammoshop", "rifle", "pistol", "arms dealer", "glock",
+        "ak47", "ak-47", "armory", "firearms", "shotgun", "carbine",
+        "illegal gun", "gun market",
+    ],
+    "documents": [
+        "passport", "fake id", "forged", "driving license", "fake visa",
+        "document forgery", "id card", "counterfeit paper", "clone id",
+        "fake dl", "id template", "passport scan", "fake papers",
+    ],
+    "terrorism": [
+        "terror", "terrorist", "jihad", "extremist", "extremism", "isis",
+        "daesh", "bomb", "martyr", "radical", "mujahid", "caliphate",
+    ],
+    "fraud": [
+        "phishing", "scam", "otp bot", "sim swap", "bec", "fullz", "log sell",
+        "account takeover", "bank log", "romance scam", "invoice fraud",
+        "payroll fraud", "otpbot", "smishing",
+    ],
+    "counterfeit": [
+        "counterfeit", "fake euro", "fake dollar", "replica", "fake note",
+        "fake bill", "fake money", "fake luxury", "superfake", "rep shop",
+    ],
+}
+
+# Pack-specific noise (substring match on title/@) — applied in addition to relevance.
+PACK_NOISE: dict[str, list[str]] = {
+    "drugs": [
+        "cybersec", "cybersecurity", "infosec", "bug bounty", "tryhackme",
+        "hackthebox", "oscp", "ethical hack", "dfir", "corso cyber",
+        "security news", "malware analysis",
+    ],
+    "weapons": [
+        "csgo", "cs2", "counter-strike", "valorant", "warzone", "cod ",
+        "airsoft", "paintball", "bf6", "battlefield", "game gun", "skin gun",
+        "cybersec", "infosec", "tryhackme",
+        "ammonia", "chemical",
+    ],
+    "documents": [
+        "travel tip", "visa guide", "immigration news", "embassy",
+        "cybersec", "infosec", "passport photo tip",
+    ],
+    "terrorism": [
+        "counter terror", "counterterrorism", "anti-terror", "news agency",
+        "cybersec", "infosec", "documentary",
+    ],
+    "crypto": [
+        "price alert", "trading signal", "binance official", "coinbase learn",
+        "nft art", "cybersec course", "infosec",
+    ],
+    "fraud": [
+        "scam alert", "scam warning", "anti-scam", "how to avoid scam",
+        "cybersec", "infosec", "tryhackme",
+    ],
+    "counterfeit": [
+        "authenticity check", "legit check", "cybersec", "infosec",
+    ],
+    "ransomware": [
+        "ransomware protection", "backup tip", "how to prevent ransomware",
+        "antivirus", "tryhackme", "hackthebox", "corso ",
+        "blackcatcard", "crypto signal", "meme", "free crypto",
+    ],
+    "stealers": [
+        " stealer detection", "how to remove stealer", "tryhackme", "hackthebox",
+        "corso ", "antivirus",
+    ],
+    "access": [
+        "free rdp trial", "aws access key tutorial", "tryhackme", "hackthebox",
+        "corso ",
+    ],
+    "carding": [
+        "stop carding", "carding is illegal warning", "tryhackme", "cybersec course",
+    ],
+    "ddos": [
+        "ddos protection", "cloudflare", "mitigation", "tryhackme", "hackthebox",
+        "corso ",
+    ],
+    "leaks": [
+        "have i been pwned", "password tip", "tryhackme", "hackthebox", "corso ",
+    ],
+    "malware": [
+        "malware analysis course", "tryhackme", "hackthebox", "corso malware",
+        "sandbox tutorial", "dfir training",
+    ],
+    "hacktivism": [
+        "hacktivism documentary", "tryhackme", "hackthebox", "corso ",
+    ],
+}
+
+# Global noise for packs that are NOT classic cyber-crime tooling
+_GLOBAL_NOISE_NON_CYBER = [
+    "cybersec", "cybersecurity", "cyber security", "infosec", "info sec",
+    "bug bounty", "ethical hack", "ethical hacking", "tryhackme", "hackthebox",
+    "oscp", "comptia", "certificazione", "corso cyber", "dfir training",
+]
+
+_CYBER_PACKS = set(PACK_CATEGORIES.get("cyber", []))
+
+
+def _blob(ch: dict) -> str:
+    return (
+        f"{ch.get('title') or ''} {ch.get('username') or ''} {ch.get('about') or ''}"
+    ).lower()
+
+
+def _query_tokens(query: str | None) -> list[str]:
+    if not query:
+        return []
+    # significant tokens only (skip short/generic words that cause FPs: ammo→ammonia)
+    stop = {
+        "telegram", "shop", "market", "sell", "vendor", "service", "channel",
+        "the", "and", "for", "with", "ammo", "guns", "fake", "free", "news",
+    }
+    out = []
+    for t in query.lower().replace("-", " ").split():
+        t = t.strip()
+        if len(t) < 5 or t in stop:
+            continue
+        out.append(t)
+    return out
+
+
+def is_relevant_hit(ch: dict, pack: str, query: str | None = None) -> bool:
+    """Keep hit only if title/@ matches pack/query tokens and fails noise lists."""
+    if pack == "custom":
+        return True
+
+    text = _blob(ch)
+    if not text.strip():
+        return False
+
+    # Pack-specific noise
+    for n in PACK_NOISE.get(pack, []):
+        if n in text:
+            return False
+
+    # Extra cybersec-course noise on non-cyber packs
+    if pack not in _CYBER_PACKS:
+        for n in _GLOBAL_NOISE_NON_CYBER:
+            if n in text:
+                return False
+
+    must = list(PACK_RELEVANCE.get(pack) or [])
+    # Also accept if distinctive query tokens appear in title/@ (e.g. lockbit)
+    must.extend(_query_tokens(query))
+    if not must:
+        return True
+    return any(tok in text for tok in must)
 
 
 async def search_contacts(
@@ -201,15 +603,24 @@ async def discover_cybercrime(
     pack: str = "all",
     extra_queries: list[str] | None = None,
     use_global: bool = True,
+    use_posts: bool = True,
+    use_hashtag: bool = True,
+    use_web: bool = True,
+    use_about: bool = True,
     limit_per_query: int = 15,
     max_queries: int | None = None,
     fingerprint: bool = True,
     fingerprint_sample: int = 12,
 ) -> dict:
     """
-    Run keyword packs → aggregate unique channels → optional fingerprint save.
+    Run keyword packs across multiple search APIs → filter → optional fingerprint.
+
+    Surfaces:
+      contacts.Search · messages.SearchGlobal · #hashtag · SearchPosts (Premium)
+      · web site:t.me · GetFullChannel about enrichment
     """
     from modules.channel_track import build_fingerprint, save_fingerprint
+    from modules import search_expand as sx
 
     queries = resolve_queries(pack if pack != "custom" else None, extra_queries)
     if pack == "custom" and extra_queries:
@@ -224,13 +635,54 @@ async def discover_cybercrime(
         "queries_run": [],
         "channels": [],
         "fingerprinted": [],
+        "apis": {
+            "contacts.Search": True,
+            "messages.SearchGlobal": use_global,
+            "channels.SearchPosts": use_posts,
+            "hashtag": use_hashtag,
+            "web.site:t.me": use_web,
+            "GetFullChannel.about": use_about,
+        },
         "notes": [
             "Authorized threat-intel / lab OSINT only.",
             "Public search surface — non enumera membri di broadcast chiusi.",
+            "Multi-API: contacts + SearchGlobal + hashtag + SearchPosts(Premium) + web t.me.",
+            "Hit senza token pack in title/@/about vengono scartati.",
         ],
+        "filtered_noise": 0,
     }
 
     by_id: dict[int, dict] = {}
+    noise = 0
+
+    def _ingest(hits: list[dict], pname: str, q: str) -> tuple[int, int]:
+        nonlocal noise
+        kept = 0
+        local_noise = 0
+        for h in hits:
+            cid = h.get("id")
+            if not cid:
+                continue
+            if not is_relevant_hit(h, pname, query=q):
+                noise += 1
+                local_noise += 1
+                continue
+            kept += 1
+            if cid not in by_id:
+                h["matched_queries"] = [q]
+                h["matched_packs"] = [pname]
+                h["sources"] = [h.get("source")]
+                by_id[cid] = h
+            else:
+                if q not in by_id[cid]["matched_queries"]:
+                    by_id[cid]["matched_queries"].append(q)
+                if pname not in by_id[cid]["matched_packs"]:
+                    by_id[cid]["matched_packs"].append(pname)
+                src = h.get("source")
+                if src and src not in (by_id[cid].get("sources") or []):
+                    by_id[cid].setdefault("sources", []).append(src)
+        return kept, local_noise
+
     for i, (pname, q) in enumerate(queries, 1):
         console.print(f"[cyan][{i}/{len(queries)}] Search[/cyan] pack={pname}  q='{q}'")
         hits = await search_contacts(client, q, pack=pname, limit=limit_per_query)
@@ -238,22 +690,58 @@ async def discover_cybercrime(
             hits.extend(
                 await search_global(client, q, pack=pname, limit=limit_per_query)
             )
+        if use_hashtag:
+            # first distinctive token as hashtag
+            toks = _query_tokens(q) or [t for t in q.split() if len(t) >= 4][:1]
+            if toks:
+                hits.extend(
+                    await sx.search_hashtag_global(
+                        client,
+                        toks[0],
+                        pack=pname,
+                        limit=max(8, limit_per_query // 2),
+                        chat_row_fn=_chat_row,
+                    )
+                )
+        if use_posts:
+            hits.extend(
+                await sx.search_posts(
+                    client,
+                    q,
+                    pack=pname,
+                    limit=limit_per_query,
+                    chat_row_fn=_chat_row,
+                )
+            )
+        if use_web:
+            web_users = await sx.search_web_tme(q, limit=8)
+            if web_users:
+                console.print(
+                    f"[dim]  web t.me candidates: {', '.join('@'+u for u in web_users[:6])}[/dim]"
+                )
+                hits.extend(
+                    await sx.resolve_web_usernames(
+                        client,
+                        web_users,
+                        pack=pname,
+                        query=q,
+                        chat_row_fn=_chat_row,
+                    )
+                )
+
+        # Enrich a sample with about before relevance (helps keep true positives)
+        if use_about and hits:
+            await sx.enrich_hits_about(client, hits, max_enrich=min(12, len(hits)))
+
+        kept, _ = _ingest(hits, pname, q)
         report["queries_run"].append(
-            {"pack": pname, "query": q, "hits": len(hits)}
+            {
+                "pack": pname,
+                "query": q,
+                "hits_raw": len(hits),
+                "hits_kept": kept,
+            }
         )
-        for h in hits:
-            cid = h.get("id")
-            if not cid:
-                continue
-            if cid not in by_id:
-                h["matched_queries"] = [q]
-                h["matched_packs"] = [pname]
-                by_id[cid] = h
-            else:
-                if q not in by_id[cid]["matched_queries"]:
-                    by_id[cid]["matched_queries"].append(q)
-                if pname not in by_id[cid]["matched_packs"]:
-                    by_id[cid]["matched_packs"].append(pname)
         await asyncio.sleep(0.45)
 
     channels = sorted(
@@ -261,7 +749,8 @@ async def discover_cybercrime(
         key=lambda x: (-len(x.get("matched_queries") or []), (x.get("title") or "")),
     )
     report["channels"] = channels
-    report["notes"].append(f"Unique channels found: {len(channels)}")
+    report["filtered_noise"] = noise
+    report["notes"].append(f"Unique channels kept: {len(channels)}  ·  noise filtered: {noise}")
 
     if fingerprint and channels:
         console.print(
@@ -315,6 +804,7 @@ def display_cybercrime(report: dict):
             f"[bold cyan]Cybercrime discovery[/bold cyan]\n"
             f"pack={report.get('pack')}  ·  queries={len(report.get('queries_run') or [])}  ·  "
             f"channels=[bold]{len(report.get('channels') or [])}[/bold]  ·  "
+            f"noise_filtered={report.get('filtered_noise', 0)}  ·  "
             f"fingerprinted={sum(1 for x in (report.get('fingerprinted') or []) if x.get('ok'))}",
             border_style="magenta",
         )
@@ -329,6 +819,7 @@ def display_cybercrime(report: dict):
     t.add_column("Title")
     t.add_column("Type", style="magenta")
     t.add_column("Packs", style="dim")
+    t.add_column("APIs", style="dim")
     t.add_column("Hits", justify="right")
 
     for i, ch in enumerate((report.get("channels") or [])[:60], 1):
@@ -337,6 +828,11 @@ def display_cybercrime(report: dict):
             if ch.get("broadcast")
             else ("megagroup" if ch.get("megagroup") else "channel")
         )
+        apis = ",".join(
+            (s or "").replace("messages.", "").replace("contacts.", "").replace("channels.", "")[:12]
+            for s in (ch.get("sources") or [ch.get("source")])
+            if s
+        )[:24]
         t.add_row(
             str(i),
             str(ch.get("id")),
@@ -344,9 +840,17 @@ def display_cybercrime(report: dict):
             (ch.get("title") or "-")[:36],
             kind,
             ",".join(ch.get("matched_packs") or [])[:20],
+            apis or "-",
             str(len(ch.get("matched_queries") or [])),
         )
     console.print(t)
+    apis = report.get("apis") or {}
+    if apis:
+        console.print(
+            "[dim]APIs: "
+            + " · ".join(f"{k}={'on' if v else 'off'}" for k, v in apis.items())
+            + "[/dim]"
+        )
 
     fps = [x for x in (report.get("fingerprinted") or []) if x.get("ok")]
     if fps:

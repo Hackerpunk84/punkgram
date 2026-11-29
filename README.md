@@ -7,8 +7,10 @@
 | | |
 |---|---|
 | **Version** | `v0.3.0-test` |
-| **Author** | [@hackerpunk](https://github.com/) — PhD Curzi Fernando L. |
+| **Author** | [@hackerpunk](https://github.com/Hackerpunk84) — PhD Curzi Fernando L. |
 | **Lab** | HackerPunk Lab |
+| **Blog** | [hackerpunk.it](https://hackerpunk.it) |
+| **GitHub** | [Hackerpunk84/punkgram](https://github.com/Hackerpunk84/punkgram) |
 | **License** | [MIT](LICENSE) |
 | **Stack** | Python 3.10+, Telethon, Click, Rich |
 
@@ -131,8 +133,10 @@ python punkgram.py people-hunt   -t 'https://t.me/+INVITE' --join-invite --save
 ## Cybercrime discovery + channel track
 
 ```bash
-# Keyword packs (ransomware, stealers, hacktivism, …)
-python punkgram.py cybercrime --pack hacktivism --max-queries 8 --save
+# Keyword packs per categoria (cyber / crypto / drugs / weapons / documents / terrorism / fraud)
+python punkgram.py cybercrime --pack drugs --max-queries 8 --save
+python punkgram.py cybercrime --pack terrorism --max-queries 8 --save
+python punkgram.py cybercrime --pack all --max-queries 20 --save
 
 # Registra firma (ID stabile + about/content hashes + username history)
 python punkgram.py track add -t '@canale' -L watched
@@ -230,6 +234,8 @@ Tool pensato per **esercitazioni OSINT autorizzate** e hardening. L’operatore 
 
 **PunkGram** — HackerPunk Lab  
 Author: **@hackerpunk — PhD Curzi Fernando L.**  
+Blog: [https://hackerpunk.it](https://hackerpunk.it)  
+GitHub: [https://github.com/Hackerpunk84/punkgram](https://github.com/Hackerpunk84/punkgram)  
 Contact: `hackerpunk2020@gmail.com`
 
 Metodologia di riferimento: toolkit OSINT Telegram (Hackers-Arise).

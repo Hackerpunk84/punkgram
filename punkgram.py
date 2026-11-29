@@ -36,6 +36,8 @@ CREDITS = f"""{ui.TOOL_NAME} v{ui.TOOL_VERSION} ({ui.TOOL_STAGE})
 {ui.TOOL_TAGLINE}
 Author: {ui.AUTHOR}
 Lab: {ui.LAB}
+Blog: {ui.BLOG_URL}
+GitHub: {ui.GITHUB_URL}
 Slug: {ui.TOOL_SLUG}
 
 Naming candidates:
@@ -227,10 +229,11 @@ def menu():
             continue
 
         if choice == "7":
-            from modules.cybercrime import KEYWORD_PACKS
+            from modules.cybercrime import KEYWORD_PACKS, print_packs_catalog
 
             ph = ui.PLACEHOLDERS()
             ui.section("CYBERCRIME", i18n.t("cyber_sub"))
+            print_packs_catalog()
             ui.tip(ph["cybercrime"])
             ui.tip(i18n.t("cyber_packs", packs=", ".join(KEYWORD_PACKS.keys()) + ", all"))
             pack = ui.prompt_str("Pack", default="hacktivism", show_default=True)
@@ -649,22 +652,45 @@ async def _run_messages(
 
 
 async def _run_media(
-    target, join_invite, limit, output_dir, no_exif, preview, output, force_save, no_save
+    target,
+    join_invite,
+    limit,
+    output_dir,
+    no_exif,
+    preview,
+    output,
+    force_save,
+    no_save,
+    max_mb=15,
+    timeout_s=120,
 ):
     from modules.messages import scrape_messages
     from modules.media import download_media_from_messages, display_media
     from client import resolve_entity
 
+    # Scan more messages than media-files wanted (many posts have no media)
+    scan_limit = max(limit * 15, 40)
+
     ui.banner()
-    ui.section("MEDIA", f"Target → {target}  ·  limit={limit}")
+    ui.section(
+        "MEDIA",
+        f"Target → {target}  ·  max_files={limit}  ·  scan={scan_limit}  ·  "
+        f"max_mb={max_mb}  ·  timeout={timeout_s}s",
+    )
     ui.tip(ui.PLACEHOLDERS()["media"])
+    ui.tip(
+        "Video grandi su altro DC Telegram sembrano 'bloccati' senza progress — "
+        "ora c'è barra + skip oltre max-mb + timeout."
+    )
 
     await utils.init_db()
 
     async def work(client):
-        ui.step(1, 3, "Resolve + scrape messaggi")
+        ui.step(1, 3, "Resolve + scrape messaggi (cerca media)")
         entity = await resolve_entity(client, target, join_invite=join_invite)
-        msgs = await scrape_messages(client, target, limit=limit, join_invite=join_invite)
+        msgs = await scrape_messages(
+            client, target, limit=scan_limit, join_invite=join_invite
+        )
         ui.step(2, 3, "Download media / EXIF")
         return await download_media_from_messages(
             client,
@@ -672,6 +698,9 @@ async def _run_media(
             entity,
             output_dir=output_dir,
             analyze_exif=not no_exif,
+            max_files=limit,
+            max_bytes=int(max_mb * 1024 * 1024) if max_mb > 0 else 0,
+            timeout_s=float(timeout_s),
         )
 
     results = await _with_client(work)
@@ -767,24 +796,40 @@ async def _run_people_hunt(
 
 
 async def _run_cybercrime(
-    pack, extra, max_queries, fingerprint, use_global, output, force_save, no_save
+    pack,
+    extra,
+    max_queries,
+    fingerprint,
+    use_global,
+    output,
+    force_save,
+    no_save,
+    use_posts=True,
+    use_hashtag=True,
+    use_web=True,
+    use_about=True,
 ):
     from modules.cybercrime import discover_cybercrime, display_cybercrime
 
     ui.banner()
     ui.section(
         "CYBERCRIME",
-        f"pack={pack}  ·  max_queries={max_queries}  ·  fingerprint={fingerprint}",
+        f"pack={pack}  ·  max_queries={max_queries}  ·  fingerprint={fingerprint}  ·  "
+        f"posts={use_posts} hashtag={use_hashtag} web={use_web} about={use_about}",
     )
     await utils.init_db()
 
     async def work(client):
-        ui.step(1, 2, "Keyword discovery")
+        ui.step(1, 2, "Multi-API keyword discovery")
         return await discover_cybercrime(
             client,
             pack=pack,
             extra_queries=extra or None,
             use_global=use_global,
+            use_posts=use_posts,
+            use_hashtag=use_hashtag,
+            use_web=use_web,
+            use_about=use_about,
             max_queries=max_queries,
             fingerprint=fingerprint,
         )
@@ -991,17 +1036,57 @@ def messages(target, join_invite, limit, keyword, since, until, preview, output,
 @cli.command()
 @target_option()
 @join_option()
-@click.option("--limit", "-l", default=100, show_default=True)
+@click.option(
+    "--limit",
+    "-l",
+    default=5,
+    show_default=True,
+    help="Max file media da scaricare (non n. messaggi)",
+)
 @click.option("--output-dir", default="output/media", show_default=True)
 @click.option("--no-exif", is_flag=True, default=False, help="Salta analisi EXIF/GPS")
+@click.option(
+    "--max-mb",
+    default=15.0,
+    show_default=True,
+    help="Skip file più grandi (MiB). 0 = nessun limite",
+)
+@click.option(
+    "--timeout",
+    default=120,
+    show_default=True,
+    help="Timeout secondi per singolo download",
+)
 @click.option("--preview", default=30, show_default=True)
 @save_options()
-def media(target, join_invite, limit, output_dir, no_exif, preview, output, force_save, no_save):
+def media(
+    target,
+    join_invite,
+    limit,
+    output_dir,
+    no_exif,
+    max_mb,
+    timeout,
+    preview,
+    output,
+    force_save,
+    no_save,
+):
     """[4] Download media + EXIF/GPS."""
     target = resolve_target(target)
     asyncio.run(
         _run_media(
-            target, join_invite, limit, output_dir, no_exif, preview, output, force_save, no_save
+            target,
+            join_invite,
+            limit,
+            output_dir,
+            no_exif,
+            preview,
+            output,
+            force_save,
+            no_save,
+            max_mb=max_mb,
+            timeout_s=timeout,
         )
     )
 
@@ -1012,14 +1097,34 @@ def media(target, join_invite, limit, output_dir, no_exif, preview, output, forc
     "-p",
     default="hacktivism",
     show_default=True,
-    help="ransomware|stealers|access|carding|ddos|leaks|hacktivism|malware|all|custom",
+    help=(
+        "ransomware|stealers|access|carding|ddos|leaks|malware|hacktivism|"
+        "crypto|drugs|weapons|documents|terrorism|fraud|counterfeit|all|custom"
+    ),
 )
 @click.option("--query", "-q", multiple=True, help="Query extra (ripetibile)")
 @click.option("--max-queries", default=10, show_default=True)
 @click.option("--no-global", is_flag=True, default=False, help="Solo contacts.Search")
+@click.option("--no-posts", is_flag=True, default=False, help="Disabilita channels.SearchPosts (Premium)")
+@click.option("--no-hashtag", is_flag=True, default=False, help="Disabilita SearchGlobal #hashtag")
+@click.option("--no-web", is_flag=True, default=False, help="Disabilita web site:t.me (DuckDuckGo)")
+@click.option("--no-about", is_flag=True, default=False, help="Disabilita GetFullChannel about enrich")
 @click.option("--no-fingerprint", is_flag=True, default=False, help="Non salvare firme")
 @save_options()
-def cybercrime(pack, query, max_queries, no_global, no_fingerprint, output, force_save, no_save):
+def cybercrime(
+    pack,
+    query,
+    max_queries,
+    no_global,
+    no_posts,
+    no_hashtag,
+    no_web,
+    no_about,
+    no_fingerprint,
+    output,
+    force_save,
+    no_save,
+):
     """[7] Discovery canali cybercrime / threat-intel + fingerprint opzionale."""
     asyncio.run(
         _run_cybercrime(
@@ -1031,6 +1136,10 @@ def cybercrime(pack, query, max_queries, no_global, no_fingerprint, output, forc
             output=output,
             force_save=force_save,
             no_save=no_save,
+            use_posts=not no_posts,
+            use_hashtag=not no_hashtag,
+            use_web=not no_web,
+            use_about=not no_about,
         )
     )
 

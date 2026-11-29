@@ -1,4 +1,6 @@
 """Credits: @hackerpunk — PhD Curzi Fernando L."""
+from __future__ import annotations
+
 import asyncio
 import os
 from datetime import datetime
@@ -7,12 +9,26 @@ import piexif
 from PIL import Image
 from rich.console import Console
 from rich.panel import Panel
+from rich.progress import (
+    BarColumn,
+    DownloadColumn,
+    Progress,
+    SpinnerColumn,
+    TextColumn,
+    TimeRemainingColumn,
+    TransferSpeedColumn,
+)
 from rich.table import Table
 from rich import box
 from telethon import TelegramClient
 from telethon.errors import FloodWaitError
+from telethon.tl.types import MessageMediaDocument, MessageMediaPhoto
 
 console = Console()
+
+# Skip huge videos by default (Telegram DC switches make them look "stuck")
+DEFAULT_MAX_BYTES = 15 * 1024 * 1024  # 15 MiB
+DEFAULT_TIMEOUT_S = 120
 
 
 def _dms_to_decimal(dms_tuple, ref: str) -> float | None:
@@ -82,21 +98,71 @@ def extract_exif(image_path: str) -> dict:
     return result
 
 
+def _media_size_bytes(raw) -> int | None:
+    """Best-effort size from Message media."""
+    if not raw or not raw.media:
+        return None
+    media = raw.media
+    if isinstance(media, MessageMediaDocument) and media.document:
+        return getattr(media.document, "size", None)
+    if isinstance(media, MessageMediaPhoto):
+        return None  # photos are usually small; size unknown upfront
+    doc = getattr(media, "document", None)
+    if doc is not None:
+        return getattr(doc, "size", None)
+    return None
+
+
+def _media_label(raw) -> str:
+    media = getattr(raw, "media", None)
+    if media is None:
+        return "none"
+    name = type(media).__name__.replace("MessageMedia", "")
+    size = _media_size_bytes(raw)
+    if size:
+        mb = size / (1024 * 1024)
+        return f"{name} ~{mb:.1f} MiB"
+    return name
+
+
 async def download_media_from_messages(
     client: TelegramClient,
     messages: list[dict],
     entity,
     output_dir: str = "output/media",
     analyze_exif: bool = True,
+    max_files: int | None = None,
+    max_bytes: int = DEFAULT_MAX_BYTES,
+    timeout_s: float = DEFAULT_TIMEOUT_S,
 ) -> list[dict]:
-    """Download media attachments from scraped messages and optionally parse EXIF/GPS."""
+    """Download media attachments with progress, size guard and per-file timeout.
+
+    Why it used to look "stuck": large videos live on another Telegram DC;
+    Telethon re-auths silently with no UI. A dropped DC left the await hanging.
+    """
     os.makedirs(output_dir, exist_ok=True)
     results: list[dict] = []
+    skipped: list[dict] = []
 
-    for item in messages:
+    # Only messages that actually have media
+    candidates = [m for m in messages if m.get("has_media") or m.get("_raw_msg")]
+    if max_files is not None:
+        # Prefer items already flagged has_media; cap downloads
+        with_flag = [m for m in candidates if m.get("has_media")]
+        candidates = (with_flag or candidates)[: max(0, max_files)]
+
+    if not candidates:
+        console.print("[yellow] Nessun messaggio con media nel sample.[/yellow]")
+        return results
+
+    console.print(
+        f"[dim]Download fino a {len(candidates)} media "
+        f"(skip se > {max_bytes // (1024 * 1024)} MiB, timeout {int(timeout_s)}s/file)[/dim]"
+    )
+
+    for idx, item in enumerate(candidates, 1):
         raw = item.get("_raw_msg")
         if raw is None:
-            # reload by id if raw missing
             mid = item.get("message_id")
             if mid is None:
                 continue
@@ -108,23 +174,86 @@ async def download_media_from_messages(
         if not raw or not raw.media:
             continue
 
+        label = _media_label(raw)
+        size = _media_size_bytes(raw)
+        mid = item.get("message_id")
+
+        if size is not None and max_bytes > 0 and size > max_bytes:
+            mb = size / (1024 * 1024)
+            console.print(
+                f"[yellow]⏭  Skip msg {mid} ({label}) — "
+                f"{mb:.1f} MiB > limite {max_bytes // (1024 * 1024)} MiB "
+                f"(usa --max-mb per alzare)[/yellow]"
+            )
+            skipped.append(
+                {
+                    "message_id": mid,
+                    "reason": "too_large",
+                    "size": size,
+                    "label": label,
+                }
+            )
+            continue
+
+        console.print(f"[cyan]↓ [{idx}/{len(candidates)}] msg {mid}  {label}[/cyan]")
+
+        progress = Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            DownloadColumn(),
+            TransferSpeedColumn(),
+            TimeRemainingColumn(),
+            console=console,
+            transient=True,
+        )
+        task_id = progress.add_task("download", total=size or None)
+
+        def _cb(received: int, total: int, *, _tid=task_id, _p=progress) -> None:
+            if total:
+                _p.update(_tid, total=total, completed=received)
+            else:
+                _p.update(_tid, completed=received)
+
+        path = None
         try:
-            path = await client.download_media(raw, file=output_dir)
+            with progress:
+                path = await asyncio.wait_for(
+                    client.download_media(raw, file=output_dir, progress_callback=_cb),
+                    timeout=timeout_s,
+                )
+        except asyncio.TimeoutError:
+            console.print(
+                f"[red]✖ Timeout {int(timeout_s)}s su msg {mid} ({label}) — salto[/red]"
+            )
+            skipped.append({"message_id": mid, "reason": "timeout", "label": label})
+            continue
         except FloodWaitError as e:
             console.print(f"[yellow] Rate limited. Waiting {e.seconds}s...[/yellow]")
             await asyncio.sleep(e.seconds)
-            path = await client.download_media(raw, file=output_dir)
+            try:
+                path = await asyncio.wait_for(
+                    client.download_media(raw, file=output_dir),
+                    timeout=timeout_s,
+                )
+            except Exception as e2:
+                console.print(f"[red] Download failed msg {mid}: {e2}[/red]")
+                skipped.append({"message_id": mid, "reason": str(e2), "label": label})
+                continue
         except Exception as e:
-            console.print(f"[red] Download failed msg {item.get('message_id')}: {e}[/red]")
+            console.print(f"[red] Download failed msg {mid}: {e}[/red]")
+            skipped.append({"message_id": mid, "reason": str(e), "label": label})
             continue
 
         if not path:
             continue
 
         entry = {
-            "message_id": item.get("message_id"),
+            "message_id": mid,
             "date": item.get("date"),
             "path": path,
+            "size": size,
+            "label": label,
             "scraped_at": datetime.utcnow().isoformat() + "Z",
         }
 
@@ -136,10 +265,14 @@ async def download_media_from_messages(
                 console.print(f"[cyan] GPS found in {path}: {gps}[/cyan]")
 
         results.append(entry)
-        console.print(f"[green] Saved media → {path}[/green]")
+        console.print(f"[green]✔ Saved media → {path}[/green]")
         await asyncio.sleep(0.15)
 
-    console.print(f"[green] Media download complete: {len(results)} files[/green]")
+    console.print(
+        f"[green] Media download complete: {len(results)} files"
+        + (f"  ·  skipped {len(skipped)}" if skipped else "")
+        + "[/green]"
+    )
     return results
 
 
