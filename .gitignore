@@ -11,3 +11,4 @@ releases/
 .pending_auth
 .DS_Store
 docs/video/frames/
+docs/video/*.gif

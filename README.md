@@ -191,15 +191,18 @@ punkgram/
 └── requirements.txt
 ```
 
-### Video esplicativo
+### Video demo (tool reale)
 
-Guida visuale a tutti i moduli (IT):
+Registrazione live di PunkGram su `@Team1914_official` (profile → members → messages → media → channel-intel → track):
 
 ```bash
-# riproduci
+xdg-open docs/video/punkgram-team1914.mp4
+# oppure
 xdg-open docs/video/punkgram-moduli.mp4
-# oppure rigenera le slide
-python docs/video/make_modules_video.py
+
+# ri-registra la demo
+bash docs/video/demo_team1914.sh          # run locale
+# asciinema + agg: vedi docs/video/demo_team1914.sh
 ```
 
 ---
