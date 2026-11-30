@@ -16,6 +16,8 @@ from rich.table import Table
 from rich.panel import Panel
 from rich import box
 
+import ui
+
 from client import resolve_entity
 
 console = Console()
@@ -82,11 +84,37 @@ async def lookup_target(client: TelegramClient, target: str, join_invite: bool =
             "is_scam": getattr(entity, "scam", False),
         })
 
+    if isinstance(entity, User):
+        try:
+            from telethon.tl.functions.messages import GetCommonChatsRequest
+
+            cc = await client(GetCommonChatsRequest(user_id=entity, max_id=0, limit=20))
+            result["common_chats"] = [
+                {
+                    "id": ch.id,
+                    "title": getattr(ch, "title", None),
+                    "username": getattr(ch, "username", None),
+                    "megagroup": bool(getattr(ch, "megagroup", False)),
+                    "broadcast": bool(getattr(ch, "broadcast", False)),
+                }
+                for ch in (cc.chats or [])
+            ]
+            result["common_chats_count"] = len(result["common_chats"])
+        except Exception as e:
+            result["common_chats_error"] = f"{type(e).__name__}: {e}"
+
     os.makedirs("output/photos", exist_ok=True)
     photo_path = await client.download_profile_photo(
         entity, file=f"output/photos/{entity.id}.jpg"
     )
     result["profile_photo"] = photo_path or "-"
+    if photo_path:
+        try:
+            from modules.media import extract_exif
+
+            result["profile_photo_exif"] = extract_exif(photo_path)
+        except Exception as e:
+            result["profile_photo_exif"] = {"error": f"{type(e).__name__}: {e}"}
     return result
 
 
@@ -95,6 +123,7 @@ def display_profile(data: dict):
     if not data:
         return
 
+    ui.report_begin("PROFILE", subtitle=str(data.get("queried_target") or ""))
     console.print(
         Panel(
             f"[bold cyan]Profile Lookup: {data.get('queried_target')}[/bold cyan]",
@@ -130,6 +159,7 @@ def display_profile(data: dict):
         ("Last Seen", data.get("last_seen")),
         ("Bio / Description", data.get("bio") or data.get("description") or "-"),
         ("Phone", data.get("phone")),
+        ("Common chats", data.get("common_chats_count")),
         ("Profile Photo", data.get("profile_photo", "-")),
     ]
 
@@ -138,3 +168,29 @@ def display_profile(data: dict):
             table.add_row(field, str(value))
 
     console.print(table)
+
+    phone = data.get("phone")
+    if phone in (None, "", "hidden", "-"):
+        ui.tip(
+            "Phone hidden = atteso (privacy Telegram). "
+            "Visibile solo se il numero è in rubrica della sessione / privacy lo permette."
+        )
+
+    exif = data.get("profile_photo_exif") or {}
+    if exif.get("maps_url") or exif.get("gps"):
+        ui.ok(f"GPS su foto profilo: {exif.get('maps_url') or exif.get('gps')}")
+    elif isinstance(exif.get("exif"), dict) or exif.get("exif") not in (
+        None,
+        "No EXIF data found",
+        "-",
+    ):
+        ui.tip("Foto profilo: EXIF presente ma senza GPS.")
+
+    for ch in (data.get("common_chats") or [])[:8]:
+        uname = f"@{ch['username']}" if ch.get("username") else "-"
+        console.print(
+            f"[dim]  common[/dim] {ch.get('title')} {uname} "
+            f"mega={ch.get('megagroup')} id={ch.get('id')}"
+        )
+
+    ui.report_end()

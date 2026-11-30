@@ -2,7 +2,7 @@
 """
 PunkGram — HackerPunk Telegram OSINT Toolkit
 ============================================
-Version : 0.3.0-test (cybercrime + channel fingerprints)
+Version : 0.4.0-test (chain · watchlist hunt · structural OSINT)
 Author  : @hackerpunk — PhD Curzi Fernando L.
 Lab     : HackerPunk Lab
 
@@ -96,11 +96,11 @@ def resolve_target(target: str | None) -> str:
 )
 @click.pass_context
 def cli(ctx):
-    """PunkGram v0.3.0-test — HackerPunk Telegram OSINT Toolkit.
+    """PunkGram v0.4.0-test — HackerPunk Telegram OSINT Toolkit.
 
     \b
     Avvio semplice:  python punkgram.py
-    (logo + menu numerato)
+    (logo + menu numerato — pipeline strutturali)
 
     Comandi diretti (opzionali):
       python punkgram.py profile  -t @username
@@ -109,9 +109,11 @@ def cli(ctx):
       python punkgram.py media    -t @somepublicgroup --limit 2
       python punkgram.py channel-intel -t 'https://t.me/+INVITE'
       python punkgram.py people-hunt   -t 'https://t.me/+INVITE'
-      python punkgram.py cybercrime --pack hacktivism
+      python punkgram.py cybercrime --pack fraud --deep
+      python punkgram.py chain -p fraud --pick 2
+      python punkgram.py watchlist list
+      python punkgram.py watchlist hunt --pack fraud
       python punkgram.py track add -t @canale
-      python punkgram.py track list
       python punkgram.py track resolve -i CHANNEL_ID
       python punkgram.py config
     """
@@ -207,30 +209,33 @@ def menu():
 
         choice = ui.prompt_choice(
             i18n.t("choose_option"),
-            choices=["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"],
-            default="1",
+            choices=[
+                "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+                "10", "11", "12", "13", "14",
+            ],
+            default="8",
         )
 
         if choice == "0":
             ui.ok(i18n.t("goodbye"))
             return
 
-        if choice == "10":
+        if choice == "14":
             click.echo(CREDITS)
             click.pause(info=i18n.t("press_enter"))
             continue
 
-        if choice == "11":
+        if choice == "12":
             ui.configure_env_wizard()
             click.pause(info=i18n.t("press_enter"))
             continue
 
-        if choice == "12":
+        if choice == "13":
             ui.configure_language_wizard()
             click.pause(info=i18n.t("press_enter"))
             continue
 
-        if choice == "9":
+        if choice == "11":
             try:
                 asyncio.run(_run_test_connection())
             except Exception as e:
@@ -238,6 +243,7 @@ def menu():
             click.pause(info=i18n.t("press_enter"))
             continue
 
+        # --- 7 CYBERCRIME ---
         if choice == "7":
             from modules.cybercrime import KEYWORD_PACKS, print_packs_catalog
 
@@ -246,7 +252,7 @@ def menu():
             print_packs_catalog()
             ui.tip(ph["cybercrime"])
             ui.tip(i18n.t("cyber_packs", packs=", ".join(KEYWORD_PACKS.keys()) + ", all"))
-            pack = ui.prompt_str("Pack", default="hacktivism", show_default=True)
+            pack = ui.prompt_str("Pack", default="fraud", show_default=True)
             extra = ui.prompt_str(
                 i18n.t("cyber_extra"),
                 default="",
@@ -255,7 +261,7 @@ def menu():
             extra_list = [x.strip() for x in extra.split(",") if x.strip()]
             max_q = ui.prompt_int(i18n.t("cyber_max_q"), 8)
             do_fp = ui.prompt_yes_no(i18n.t("cyber_fp"), default=True)
-            do_deep = ui.prompt_yes_no("Deep search (varianti + pivot + dialog)?", default=True)
+            do_deep = ui.prompt_yes_no(i18n.t("cyber_deep"), default=True)
             try:
                 asyncio.run(
                     _run_cybercrime(
@@ -278,7 +284,168 @@ def menu():
                 return
             continue
 
+        # --- 8 CHAIN ---
         if choice == "8":
+            ph = ui.PLACEHOLDERS()
+            ui.section("CHAIN", i18n.t("chain_sub"))
+            ui.tip(ph["chain"])
+            pack = ui.prompt_str(i18n.t("chain_pack"), default="fraud", show_default=True)
+            single = ui.prompt_str(
+                i18n.t("chain_target_opt"),
+                default="",
+                empty_hint=ui.guide(i18n.t("empty_none")),
+            ) or None
+            pick = 1 if single else ui.prompt_int(i18n.t("chain_pick"), 2)
+            images_only = ui.prompt_yes_no(i18n.t("chain_images"), default=True)
+            try:
+                asyncio.run(
+                    _run_osint_chain(
+                        pack=pack,
+                        max_queries=6,
+                        deep=True,
+                        pick=pick,
+                        target=single,
+                        message_limit=80,
+                        max_members=200,
+                        media_files=8,
+                        images_only=images_only,
+                        out_dir="output/osint_chain",
+                    )
+                )
+            except Exception as e:
+                ui.err(i18n.t("error", e=e))
+            click.echo("")
+            if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
+                ui.ok(i18n.t("goodbye"))
+                return
+            continue
+
+        # --- 9 WATCHLIST ---
+        if choice == "9":
+            ph = ui.PLACEHOLDERS()
+            ui.section("WATCHLIST", i18n.t("watch_sub"))
+            ui.tip(ph["watch"])
+            action = ui.prompt_str(
+                i18n.t("watch_action"),
+                default="hunt",
+                show_default=True,
+                empty_hint=ui.guide("[list|add|hunt]"),
+            ).lower()
+            if action not in ("list", "add", "hunt"):
+                action = "hunt"
+            try:
+                if action == "list":
+                    from modules.watchlist import display_watchlist, list_watchlist
+
+                    async def _wl():
+                        await utils.init_db()
+                        rows = await list_watchlist()
+                        display_watchlist(rows)
+
+                    asyncio.run(_wl())
+                elif action == "add":
+                    target = ui.prompt_target(example="@BlgFat | 5489297224")
+                    labels = ui.prompt_str(
+                        i18n.t("watch_labels"),
+                        default="operator",
+                        show_default=True,
+                    )
+                    note = ui.prompt_str(
+                        i18n.t("watch_note"),
+                        default="",
+                        empty_hint=ui.guide(i18n.t("empty_none")),
+                    ) or None
+                    conf = ui.prompt_str(
+                        i18n.t("watch_confidence"),
+                        default="high",
+                        show_default=True,
+                    )
+                    if conf not in ("low", "medium", "high"):
+                        conf = "high"
+                    label_list = [x.strip() for x in labels.split(",") if x.strip()]
+
+                    async def _add():
+                        from telethon.tl.types import User
+                        from modules.watchlist import (
+                            display_watchlist,
+                            list_watchlist,
+                            upsert_watch_user,
+                        )
+
+                        await utils.init_db()
+
+                        async def work(client):
+                            key = (
+                                int(target.strip())
+                                if re.fullmatch(r"-?\d{5,}", target.strip())
+                                else target
+                            )
+                            ent = await client.get_entity(key)
+                            if not isinstance(ent, User):
+                                ui.err("Target non è un User")
+                                return None
+                            return await upsert_watch_user(
+                                {
+                                    "id": ent.id,
+                                    "username": ent.username,
+                                    "first_name": ent.first_name,
+                                    "last_name": ent.last_name,
+                                    "confidence": conf,
+                                    "is_bot": bool(ent.bot),
+                                },
+                                source="menu_add",
+                                labels=label_list or ["operator"],
+                                note=note,
+                            )
+
+                        row = await _with_client(work)
+                        if row:
+                            ui.ok(
+                                f"Watchlist ← id={row['user_id']} "
+                                f"@{row.get('username') or '-'}"
+                            )
+                            display_watchlist(await list_watchlist())
+
+                    asyncio.run(_add())
+                else:  # hunt
+                    pack = ui.prompt_str(
+                        i18n.t("watch_hunt_pack"),
+                        default="fraud",
+                        show_default=True,
+                        empty_hint=ui.guide(i18n.t("empty_none")),
+                    ) or None
+                    extra = ui.prompt_str(
+                        i18n.t("watch_hunt_targets"),
+                        default="",
+                        empty_hint=ui.guide(i18n.t("empty_none")),
+                    )
+                    extras = [x.strip() for x in extra.split(",") if x.strip()]
+                    max_soft = ui.prompt_int(i18n.t("watch_max_soft"), 20)
+                    asyncio.run(
+                        _run_watch_hunt(
+                            extra_targets=extras,
+                            pack=pack,
+                            max_soft=max_soft,
+                            message_limit=80,
+                            min_confidence="low",
+                            use_common_chats=True,
+                            use_dialogs=True,
+                            use_fingerprints=True,
+                            output=None,
+                            force_save=False,
+                            no_save=False,
+                        )
+                    )
+            except Exception as e:
+                ui.err(i18n.t("error", e=e))
+            click.echo("")
+            if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
+                ui.ok(i18n.t("goodbye"))
+                return
+            continue
+
+        # --- 10 TRACK ---
+        if choice == "10":
             ph = ui.PLACEHOLDERS()
             ui.section("TRACK", i18n.t("track_sub"))
             ui.tip(ph["track"])
@@ -286,13 +453,15 @@ def menu():
                 i18n.t("track_action"),
                 default="list",
                 show_default=True,
-                empty_hint=ui.guide("[add|list|resolve|show]"),
+                empty_hint=ui.guide("[add|list|resolve|show|purge]"),
             ).lower()
-            if action not in ("add", "list", "resolve", "show"):
+            if action not in ("add", "list", "resolve", "show", "purge"):
                 action = "list"
             try:
                 if action == "list":
                     asyncio.run(_run_track_list(label=None))
+                elif action == "purge":
+                    asyncio.run(_run_track_purge())
                 elif action == "add":
                     target = ui.prompt_target(example=i18n.t("track_example"))
                     join_invite = ui.ask_join_if_needed(target)
@@ -328,7 +497,7 @@ def menu():
                 return
             continue
 
-        # --- modules that need a target ---
+        # --- 1-6 modules that need a target ---
         ph = ui.PLACEHOLDERS()
         examples = {
             "1": ph["profile"],
@@ -502,7 +671,6 @@ async def _run_profile(target, join_invite, output, force_save, no_save, db):
         ui.err("Nessun dato profilo.")
         return
 
-    ui.step(2, 2, "Report")
     display_profile(data)
     ui.maybe_save_json(
         data,
@@ -551,7 +719,6 @@ async def _run_members(
         )
 
         if data:
-            ui.step(2, 3, "Report members")
             display_members(target, data, preview=preview)
             ui.maybe_save_json(
                 data,
@@ -654,7 +821,6 @@ async def _run_messages(
         ui.err("Nessun messaggio raccolto.")
         return
 
-    ui.step(2, 2, "Report")
     display_messages(target, data, preview=preview)
     clean = serializable_messages(data)
     ui.maybe_save_json(
@@ -725,7 +891,6 @@ async def _run_media(
         ui.warn("Nessun media scaricato.")
         return
 
-    ui.step(3, 3, "Report")
     display_media(target, results, preview=preview)
     ui.maybe_save_json(
         results,
@@ -762,7 +927,6 @@ async def _run_channel_intel(
         )
 
     report = await _with_client(work)
-    ui.step(2, 2, "Report")
     display_channel_intel(report)
     ui.maybe_save_json(
         report,
@@ -774,23 +938,35 @@ async def _run_channel_intel(
 
 
 async def _run_people_hunt(
-    target, join_invite, limit, alphabet, enrich, output, force_save, no_save
+    target,
+    join_invite,
+    limit,
+    alphabet,
+    enrich,
+    output,
+    force_save,
+    no_save,
+    advanced=True,
+    peek_session=None,
+    invite_link=None,
 ):
-    from modules.people_hunt import gather_people_hunt, display_people_hunt
+    from modules.people_hunt import gather_people_hunt, display_people_hunt, INVITE_PEEK_WARNING
 
     ui.banner()
     ui.section(
         "PEOPLE-HUNT",
-        "Path API alternate per admin / user / bot su canali tipo NoName "
-        "(invite peek, bots, alphabet search, contacts.Search, mentions, GetParticipant).",
+        "Path API alternate (invite peek, reactions, forwards, homonym/replies, "
+        "contacts, mentions, GetParticipant).",
     )
     ui.tip(ui.PLACEHOLDERS()["people"])
     ui.tip(f"Target → {target}")
+    if advanced:
+        ui.warn(INVITE_PEEK_WARNING)
 
     await utils.init_db()
 
     async def work(client):
-        ui.step(1, 2, "People-hunt suite")
+        ui.step(1, 2, "People-hunt suite" + (" + advanced" if advanced else ""))
         return await gather_people_hunt(
             client,
             target,
@@ -798,10 +974,12 @@ async def _run_people_hunt(
             message_limit=limit,
             alphabet=alphabet,
             enrich=enrich,
+            advanced=advanced,
+            peek_session=peek_session,
+            invite_link=invite_link,
         )
 
     report = await _with_client(work)
-    ui.step(2, 2, "Report")
     display_people_hunt(report)
     ui.maybe_save_json(
         report,
@@ -855,7 +1033,6 @@ async def _run_cybercrime(
         )
 
     report = await _with_client(work)
-    ui.step(2, 2, "Report")
     display_cybercrime(report)
     ui.maybe_save_json(
         report,
@@ -882,7 +1059,6 @@ async def _run_track_add(target, join_invite, labels, output, force_save, no_sav
         return fp
 
     fp = await _with_client(work)
-    ui.step(2, 2, "Report")
     display_fingerprint(fp)
     ui.ok(f"Fingerprint salvato → channel_id={fp.get('channel_id')}")
     ui.maybe_save_json(
@@ -958,7 +1134,6 @@ async def _run_track_resolve(channel_id: int):
         return await resolve_tracked(client, channel_id)
 
     result = await _with_client(work)
-    ui.step(2, 2, "Report")
     display_resolve(result)
 
 
@@ -1043,8 +1218,39 @@ def channel_intel(target, join_invite, limit, linked_members, output, force_save
 @click.option("--limit", "-l", default=150, show_default=True, help="Post da scansionare per mention")
 @click.option("--no-alphabet", is_flag=True, default=False, help="Salta alphabet search")
 @click.option("--no-enrich", is_flag=True, default=False, help="Salta GetFullUser")
+@click.option(
+    "--no-advanced",
+    is_flag=True,
+    default=False,
+    help="Salta reactions / forwards / homonym+replies / peek avanzato",
+)
+@click.option(
+    "--peek-session",
+    default=None,
+    help=(
+        "Seconda sessione Telethon NON joinata al canale (per invite peek sample). "
+        "In alternativa: esci dal canale su questo account prima del peek."
+    ),
+)
+@click.option(
+    "--invite-link",
+    default=None,
+    help="Link t.me/+HASH per invite peek (se -t è solo titolo/id)",
+)
 @save_options()
-def people_hunt(target, join_invite, limit, no_alphabet, no_enrich, output, force_save, no_save):
+def people_hunt(
+    target,
+    join_invite,
+    limit,
+    no_alphabet,
+    no_enrich,
+    no_advanced,
+    peek_session,
+    invite_link,
+    output,
+    force_save,
+    no_save,
+):
     """[6] Admin/user/bot hunt via API alternate (broadcast / invite / NoName)."""
     target = resolve_target(target)
     asyncio.run(
@@ -1057,6 +1263,9 @@ def people_hunt(target, join_invite, limit, no_alphabet, no_enrich, output, forc
             output=output,
             force_save=force_save,
             no_save=no_save,
+            advanced=not no_advanced,
+            peek_session=peek_session,
+            invite_link=invite_link,
         )
     )
 
@@ -1139,6 +1348,310 @@ def media(
     )
 
 
+async def _run_osint_chain(
+    pack,
+    max_queries,
+    deep,
+    pick,
+    target,
+    message_limit,
+    max_members,
+    media_files,
+    images_only,
+    out_dir,
+):
+    from modules.osint_chain import run_osint_chain
+
+    ui.banner()
+    ui.section(
+        "OSINT CHAIN",
+        "cybercrime → members → people-hunt → intel → profile → media/GPS → dossier "
+        "(zero prompt)",
+    )
+    ui.tip(
+        "Phone hidden = atteso senza numero in rubrica. "
+        "GPS solo se EXIF presente su foto (video/doc di solito no)."
+    )
+    await utils.init_db()
+
+    async def work(client):
+        return await run_osint_chain(
+            client,
+            pack=pack,
+            max_queries=max_queries,
+            deep=deep,
+            pick=pick,
+            target=target,
+            message_limit=message_limit,
+            max_members=max_members,
+            media_files=media_files,
+            images_only=images_only,
+            out_dir=out_dir,
+        )
+
+    return await _with_client(work)
+
+
+@cli.command("chain")
+@click.option("--pack", "-p", default="fraud", show_default=True, help="Pack cybercrime di partenza")
+@click.option("--max-queries", default=6, show_default=True)
+@click.option("--deep/--no-deep", default=True, show_default=True, help="Deep discovery")
+@click.option("--pick", default=2, show_default=True, help="Quanti target top (megagroup-first)")
+@click.option("--target", "-t", default=None, help="Salta discovery: usa questo target")
+@click.option("--message-limit", default=80, show_default=True)
+@click.option("--max-members", default=200, show_default=True)
+@click.option("--media-files", default=8, show_default=True)
+@click.option(
+    "--images-only/--all-media",
+    default=True,
+    show_default=True,
+    help="Scarica solo foto/image/* per EXIF/GPS (default on)",
+)
+@click.option(
+    "--out-dir",
+    default="output/osint_chain",
+    show_default=True,
+    help="Cartella dossier JSON/MD + media",
+)
+def chain_cmd(
+    pack,
+    max_queries,
+    deep,
+    pick,
+    target,
+    message_limit,
+    max_members,
+    media_files,
+    images_only,
+    out_dir,
+):
+    """[8] Catena OSINT: discovery → members/people/intel → profile → media → dossier."""
+    asyncio.run(
+        _run_osint_chain(
+            pack=pack,
+            max_queries=max_queries,
+            deep=deep,
+            pick=pick,
+            target=target,
+            message_limit=message_limit,
+            max_members=max_members,
+            media_files=media_files,
+            images_only=images_only,
+            out_dir=out_dir,
+        )
+    )
+
+
+@cli.group(invoke_without_command=True)
+@click.pass_context
+@click.option(
+    "--min-confidence",
+    default="low",
+    show_default=True,
+    type=click.Choice(["low", "medium", "high"]),
+    help="Filtra per confidence minima (list)",
+)
+def watchlist(ctx, min_confidence):
+    """[9] Operator watchlist — list / add / hunt cross-canale.
+
+    \b
+      python punkgram.py watchlist
+      python punkgram.py watchlist list
+      python punkgram.py watchlist hunt --pack fraud
+      python punkgram.py watchlist hunt -t @publicmegagroup
+      python punkgram.py watchlist add -t @BlgFat --label operator
+    """
+    if ctx.invoked_subcommand is None:
+        ctx.invoke(watchlist_list, min_confidence=min_confidence)
+
+
+@watchlist.command("list")
+@click.option(
+    "--min-confidence",
+    default="low",
+    show_default=True,
+    type=click.Choice(["low", "medium", "high"]),
+)
+def watchlist_list(min_confidence):
+    """Mostra user id / @ da rintracciare."""
+
+    async def _run():
+        from modules.watchlist import display_watchlist, list_watchlist
+
+        ui.banner()
+        await utils.init_db()
+        rows = await list_watchlist(min_confidence=min_confidence)
+        display_watchlist(rows)
+
+    asyncio.run(_run())
+
+
+@watchlist.command("add")
+@target_option()
+@click.option("--label", "-L", multiple=True, default=["operator"], help="Label watch")
+@click.option("--note", default=None, help="Nota operativa")
+@click.option(
+    "--confidence",
+    default="high",
+    show_default=True,
+    type=click.Choice(["low", "medium", "high"]),
+)
+def watchlist_add(target, label, note, confidence):
+    """Aggiunge un @user / id numerico alla watchlist."""
+    target = resolve_target(target)
+
+    async def _run():
+        from telethon.tl.types import User
+
+        from modules.watchlist import display_watchlist, list_watchlist, upsert_watch_user
+
+        ui.banner()
+        await utils.init_db()
+
+        async def work(client):
+            key = (
+                int(target.strip())
+                if re.fullmatch(r"-?\d{5,}", target.strip())
+                else target
+            )
+            ent = await client.get_entity(key)
+            if not isinstance(ent, User):
+                ui.err("Target non è un User — serve @username o user id")
+                return None
+            person = {
+                "id": ent.id,
+                "username": ent.username,
+                "first_name": ent.first_name,
+                "last_name": ent.last_name,
+                "confidence": confidence,
+                "is_bot": bool(ent.bot),
+            }
+            return await upsert_watch_user(
+                person,
+                source="cli_add",
+                labels=list(label) or ["operator"],
+                note=note,
+            )
+
+        row = await _with_client(work)
+        if not row:
+            return
+        ui.ok(
+            f"Watchlist ← id={row['user_id']} "
+            f"@{row.get('username') or '-'} reappeared={row.get('reappeared')}"
+        )
+        display_watchlist(await list_watchlist())
+
+    asyncio.run(_run())
+
+
+@watchlist.command("hunt")
+@click.option(
+    "--target",
+    "-t",
+    multiple=True,
+    help=(
+        "Extra soft CHANNEL da scansionare (ripetibile). "
+        "Se passi un @user, viene auto-aggiunto alla watchlist e cacciato."
+    ),
+)
+@click.option(
+    "--pack",
+    "-p",
+    default=None,
+    help="Pack cybercrime per discovery soft (es. fraud)",
+)
+@click.option("--max-soft", default=25, show_default=True, help="Max soft target da probe")
+@click.option("--message-limit", default=80, show_default=True)
+@click.option(
+    "--min-confidence",
+    default="low",
+    show_default=True,
+    type=click.Choice(["low", "medium", "high"]),
+)
+@click.option("--no-common", is_flag=True, default=False, help="Salta GetCommonChats")
+@click.option("--no-dialogs", is_flag=True, default=False, help="Salta dialog soft")
+@click.option("--no-fingerprints", is_flag=True, default=False, help="Salta fingerprint DB")
+@save_options()
+def watchlist_hunt(
+    target,
+    pack,
+    max_soft,
+    message_limit,
+    min_confidence,
+    no_common,
+    no_dialogs,
+    no_fingerprints,
+    output,
+    force_save,
+    no_save,
+):
+    """Cerca watched id/@ in canali/gruppi meno protetti (common chats, megagroup, msg)."""
+    asyncio.run(
+        _run_watch_hunt(
+            extra_targets=list(target),
+            pack=pack,
+            max_soft=max_soft,
+            message_limit=message_limit,
+            min_confidence=min_confidence,
+            use_common_chats=not no_common,
+            use_dialogs=not no_dialogs,
+            use_fingerprints=not no_fingerprints,
+            output=output,
+            force_save=force_save,
+            no_save=no_save,
+        )
+    )
+
+
+async def _run_watch_hunt(
+    *,
+    extra_targets: list[str],
+    pack: str | None,
+    max_soft: int,
+    message_limit: int,
+    min_confidence: str,
+    use_common_chats: bool,
+    use_dialogs: bool,
+    use_fingerprints: bool,
+    output,
+    force_save,
+    no_save,
+):
+    from modules.watch_hunt import display_watch_hunt, hunt_watchlist
+
+    ui.banner()
+    ui.section(
+        "WATCHLIST HUNT",
+        "common chats + soft megagroup + participant/msg probe",
+    )
+    await utils.init_db()
+
+    async def work(client):
+        return await hunt_watchlist(
+            client,
+            extra_targets=extra_targets or None,
+            pack=pack,
+            max_soft=max_soft,
+            message_limit=message_limit,
+            use_common_chats=use_common_chats,
+            use_dialogs=use_dialogs,
+            use_fingerprints=use_fingerprints,
+            min_confidence=min_confidence,
+            persist=True,
+        )
+
+    report = await _with_client(work)
+    display_watch_hunt(report)
+    ui.maybe_save_json(
+        report,
+        f"output/watch_hunt_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.json",
+        output=output,
+        force_save=force_save,
+        no_save=no_save,
+    )
+
+
 @cli.command("cybercrime")
 @click.option(
     "--pack",
@@ -1202,7 +1715,7 @@ def cybercrime(
 
 @cli.group()
 def track():
-    """[8] Fingerprint canali + ri-resolve (stile TGStat)."""
+    """[10] Fingerprint canali + ri-resolve (stile TGStat)."""
 
 
 @track.command("add")

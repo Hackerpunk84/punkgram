@@ -1,5 +1,7 @@
 # PunkGram — Guida d’uso
 
+**Versione:** `v0.4.0-test` — chain · watchlist hunt · menu pipeline strutturale.
+
 ## Video demo
 
 Registrazione live su `@Team1914_official` (profile → members → messages → media → channel-intel → track):
@@ -20,14 +22,33 @@ Registrazione live su `@Team1914_official` (profile → members → messages →
 ```bash
 cd punkgram
 source venv/bin/activate
-python punkgram.py          # menu interattivo
+python punkgram.py          # menu interattivo (default → 8 CHAIN)
 python punkgram.py --help   # elenco comandi
 python punkgram.py <cmd> -h # flag di un comando
 ```
 
-All’avvio senza argomenti compare il logo ASCII **PunkGram** e il menu numerato.
+All’avvio senza argomenti compare il logo ASCII **PunkGram** e il menu numerato organizzato per **workflow**.
 
 ![Menu](screenshots/01-menu.png)
+
+### Menu — mappa rapida
+
+| # | Modulo | Quando usarlo |
+|---|--------|---------------|
+| 1–4 | PROFILE / MEMBERS / MESSAGES / MEDIA | Target già noto |
+| 5–6 | CHANNEL-INTEL / PEOPLE-HUNT | Membri nascosti / broadcast |
+| **7** | CYBERCRIME | Discovery per pack (fraud, ransomware, …) |
+| **8** | CHAIN | Pipeline automatica end-to-end + dossier |
+| **9** | WATCHLIST | Salva operatori e cerca ricomparse su canali soft |
+| **10** | TRACK | Fingerprint canale + ri-resolve dopo rename |
+| 11–14 | TEST / CONFIG / LANGUAGE / CREDITS | Sistema |
+
+**Workflow consigliati (pannello verde nel menu):**
+
+1. Target noto → `1 → 3 → 4`
+2. Membri nascosti → `5 → 6 → 10`
+3. Hunt strutturale → `7 → 8 → 9 hunt`
+4. Rintraccio operatori → `9 add` → `9 hunt`
 
 ---
 
@@ -48,7 +69,7 @@ python punkgram.py lang it          # oppure: en
 
 **Sessioni isolate:** ogni processo clona `SESSION_NAME.session` in `sessions/<name>/run_<pid>_*.session`, lavora sul clone e synca l’auth alla canonica in uscita. Run precedenti/crash non bloccano più il SQLite Telethon.
 
-Verifica login dal menu **[9] TEST** (primo avvio: codice SMS / 2FA).
+Verifica login dal menu **[11] TEST** (primo avvio: codice SMS / 2FA). Config wizard: **[12]**.
 
 ![Setup](screenshots/03-setup.png)
 
@@ -198,21 +219,30 @@ Path API alternate su canali broadcast / NoName-style.
 ```bash
 python punkgram.py people-hunt -t 'https://t.me/+HASH' --join-invite --save
 python punkgram.py people-hunt -t @canale -l 150 --no-alphabet --no-enrich -o output/people.json
+
+# Advanced: reactions + forwards + homonym/replies + invite peek 2ª sessione
+python punkgram.py people-hunt -t 'NoName057(16)🇷🇺' \
+  --invite-link 'https://t.me/+HASH' \
+  --peek-session seconda-sessione-osint \
+  --save
 ```
 
 | Flag | Default | Descrizione |
 |------|---------|-------------|
 | `-t`, `--target` | (prompt) | Target |
-| `--join-invite` | off | Join invite (utile per peek pre-join) |
-| `-l`, `--limit` | `150` | Post da scansionare per mention |
+| `--join-invite` | off | Join invite |
+| `-l`, `--limit` | `150` | Post da scansionare |
 | `--no-alphabet` | off | Salta alphabet search |
 | `--no-enrich` | off | Salta `GetFullUser` |
+| `--no-advanced` | off | Salta reactions/forwards/homonym/peek 2ª sessione |
+| `--peek-session` | — | Seconda sessione Telethon **non joinata** |
+| `--invite-link` | — | `t.me/+HASH` per peek se `-t` è titolo/id |
 | `--save` / `--no-save` / `-o` | | Salvataggio |
 
 ![People-hunt](screenshots/02-people-hunt.png)
 
-> **Tip:** lo *invite peek* espone uno sample di utenti **solo prima** del join.  
-> Usa una seconda sessione Telethon non ancora membro per catturarlo.
+> **Invite peek:** lo sample members appare **solo** se l’account **non** è ancora nel canale.  
+> Opzioni: (1) `--peek-session` con un **nuovo account** non joinato, oppure (2) **esci dal canale** su questo account e rilancia con `t.me/+HASH` prima di rientrare.
 
 ---
 
@@ -264,7 +294,95 @@ python punkgram.py cybercrime --pack custom -q 'NoName057' -q killnet --max-quer
 
 ---
 
-### 8 — `track` (sottocomandi)
+### 8 — `chain`
+
+Catena OSINT **non interattiva**: discovery (o target fisso) → members / people-hunt / channel-intel → profile operatori → media (images-only) → dossier Markdown + seed watchlist.
+
+```bash
+# Discovery pack → top megagroup → dossier completo
+python punkgram.py chain -p fraud --pick 2
+
+# Un solo target (salta discovery)
+python punkgram.py chain -t '@phishing_kit' --images-only
+
+# Pack + più target soft
+python punkgram.py chain -p hacktivism --pick 3 --out-dir output/osint_chain/run1
+```
+
+| Flag | Default | Descrizione |
+|------|---------|-------------|
+| `-p`, `--pack` | `fraud` | Pack cybercrime di partenza |
+| `--max-queries` | `6` | Query discovery |
+| `--deep` / `--no-deep` | deep on | Deep discovery |
+| `--pick` | `2` | Quanti target top (megagroup-first) |
+| `-t`, `--target` | — | Salta discovery: usa questo target |
+| `--message-limit` | `80` | Post per intel/people |
+| `--max-members` | `200` | Cap members |
+| `--media-files` | `8` | File media da scaricare |
+| `--images-only` / `--all-media` | images-only | Preferisci foto per EXIF/GPS |
+| `--out-dir` | `output/osint_chain` | Cartella dossier |
+
+Output tipico: `output/osint_chain/<slug>/dossier_*.md` + JSON intermedi. Gli operatori high-confidence finiscono in **watchlist**.
+
+---
+
+### 9 — `watchlist` (sottocomandi)
+
+Persistenza **user id** (anche senza @) + hunt cross-canale su superfici soft.
+
+```bash
+python punkgram.py watchlist                 # = list
+python punkgram.py watchlist list --min-confidence medium
+python punkgram.py watchlist add -t @BlgFat -L operator --confidence high
+python punkgram.py watchlist add -t 6880735297 --note 'creator OTP no @'
+python punkgram.py watchlist hunt --pack fraud --save
+python punkgram.py watchlist hunt -t @publicmegagroup -t @altrogruppo --max-soft 20 --save
+python punkgram.py watchlist hunt --no-common --no-fingerprints -t @gruppo
+```
+
+#### `watchlist list`
+
+| Flag | Default | Descrizione |
+|------|---------|-------------|
+| `--min-confidence` | `low` | `low` \| `medium` \| `high` |
+
+#### `watchlist add`
+
+| Flag | Default | Descrizione |
+|------|---------|-------------|
+| `-t`, `--target` | (prompt) | `@user` o user id numerico |
+| `-L`, `--label` | `operator` | Label (ripetibile) |
+| `--note` | — | Nota operativa |
+| `--confidence` | `high` | Confidence iniziale |
+
+#### `watchlist hunt`
+
+Cerca i watched users in:
+
+1. **GetCommonChats** (co-presenza con la sessione)
+2. Soft dialogs (megagroup / public)
+3. Fingerprint DB soft
+4. Pack discovery opzionale (`--pack`)
+5. Target CLI extra (`-t` ripetibile)
+6. Probe: **GetParticipant** · **ParticipantsSearch** · messaggi (sender / @mention / forward)
+
+Ogni hit aggiorna `user_watchlist` + riga in `user_watchlist_sightings`.
+
+| Flag | Default | Descrizione |
+|------|---------|-------------|
+| `-t`, `--target` | — | Soft group extra (ripetibile) |
+| `-p`, `--pack` | — | Pack cybercrime soft discovery |
+| `--max-soft` | `25` | Max soft target da probe |
+| `--message-limit` | `80` | Messaggi per canale |
+| `--min-confidence` | `low` | Filtra watched da cacciare |
+| `--no-common` | off | Salta GetCommonChats |
+| `--no-dialogs` | off | Salta soft dialogs |
+| `--no-fingerprints` | off | Salta fingerprint DB |
+| `--save` / `--no-save` / `-o` | | Report JSON |
+
+---
+
+### 10 — `track` (sottocomandi)
 
 Fingerprint multi-segnale (ID stabile, username history, title/about, content hashes) + ri-resolve.
 
@@ -312,31 +430,52 @@ Rimuove solo i fingerprint spurii cybercrime→noise (stesso criterio dell’aut
 ### Sistema
 
 ```bash
-python punkgram.py config          # wizard .env
-python punkgram.py lang it         # UI italiana
+python punkgram.py config          # wizard .env  (menu [12])
+python punkgram.py lang it         # UI italiana  (menu [13])
 python punkgram.py lang en
-python punkgram.py credits
+python punkgram.py credits         # menu [14]
 python punkgram.py menu            # forza menu numerato
 ```
 
-Il **TEST connessione** è disponibile dal menu **[9]** (mostra anche `run_id` della sessione isolata).
+Il **TEST connessione** è disponibile dal menu **[11]** (mostra anche `run_id` della sessione isolata).
 
 ---
 
-## Flusso consigliato (canale broadcast tipo NoName)
+## Flussi consigliati
+
+### A — Hunt strutturale (fraud / OTP / phishing)
+
+```bash
+python punkgram.py cybercrime --pack fraud --deep --max-queries 8 --save
+python punkgram.py chain -p fraud --pick 2
+python punkgram.py watchlist hunt --pack fraud --save
+python punkgram.py watchlist list
+```
+
+### B — Canale broadcast tipo NoName
 
 1. **profile** — metadata, about, iscritti  
 2. **messages** — ultimi post, firme, link  
 3. **channel-intel** — pivot bot / URL / linked discussion  
 4. **people-hunt** — path API alternate per identità  
-5. **track add** — firma per ri-resolve dopo rename  
+5. **watchlist add** — salva creator/admin id  
+6. **track add** — firma per ri-resolve dopo rename  
 
 ```bash
 python punkgram.py profile -t 'NoName057(16)🇮🇹' --save
 python punkgram.py messages -t 'NoName057(16)🇮🇹' -l 30 --save
 python punkgram.py channel-intel -t 'NoName057(16)🇮🇹' --save
 python punkgram.py people-hunt -t 'https://t.me/+HASH' --join-invite --save
+python punkgram.py watchlist add -t 6880735297 --note 'creator'
 python punkgram.py track add -t 'NoName057(16)🇮🇹' -L noname
+```
+
+### C — Operatore già noto
+
+```bash
+python punkgram.py profile -t @BlgFat --save
+python punkgram.py watchlist add -t @BlgFat -L vendor
+python punkgram.py watchlist hunt -t @MarquisChannel --pack fraud --save
 ```
 
 ---
@@ -346,9 +485,10 @@ python punkgram.py track add -t 'NoName057(16)🇮🇹' -L noname
 | Scenario | Cosa succede |
 |----------|----------------|
 | Megagroup con members visibili | `members` enumera admin + iscritti |
-| Broadcast + `can_view_participants=False` | `GetParticipants` → `ChatAdminRequired` |
+| Broadcast + `can_view_participants=False` | `GetParticipants` → `ChatAdminRequired` → usa people-hunt |
 | Già membro via invite | `CheckChatInvite` non dà più lo sample |
 | Username pubblico rimosso | resolve via titolo dialog / invite / `track resolve` |
+| Telefono / GPS | quasi sempre privacy-hidden / EXIF strip — non aspettarti anagrafica |
 | Keyword narcotici “classiche” | search pubblica spesso **0 hit** (soppressione TG) |
 | `SearchPosts` senza Premium | saltato; restano contacts + SearchGlobal |
 | Titolo ambiguo (`NoName057(16)` IT/RU) | chiede titolo esatto (con flag) o id numerico |

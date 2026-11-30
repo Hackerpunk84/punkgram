@@ -20,6 +20,7 @@ from telethon.tl.types import (
 )
 
 from client import resolve_entity
+import ui
 
 console = Console()
 
@@ -98,6 +99,7 @@ def display_members(target: str, members: list[dict], preview: int = 50):
     staff.sort(key=lambda m: (0 if m.get("role") == "creator" else 1, (m.get("username") or "")))
     regular = [m for m in members if m.get("role") not in ("creator", "admin")]
 
+    ui.report_begin("MEMBERS", subtitle=str(target))
     console.print(
         Panel(
             f"[bold cyan]Members Report: {target}[/bold cyan]\n"
@@ -184,6 +186,7 @@ def display_members(target: str, members: list[dict], preview: int = 50):
             f"[dim]… altri {len(regular) - preview} membri non mostrati "
             f"(aumenta --preview o salva JSON per la lista completa).[/dim]"
         )
+    ui.report_end()
 
 
 async def _fetch_participants(
@@ -275,7 +278,7 @@ async def scrape_members(
             return []
 
     # 1) Explicit admin/creator pull (does not rely on appearing in search pages)
-    console.print("[cyan] Fetching group administrators / creator...[/cyan]")
+    ui.progress("Fetching group administrators / creator…")
     staff = await _fetch_participants(
         client,
         entity,
@@ -287,10 +290,7 @@ async def scrape_members(
     )
     creators = sum(1 for m in staff.values() if m["role"] == "creator")
     admins = sum(1 for m in staff.values() if m["role"] == "admin")
-    console.print(
-        f"[green] Staff found: {len(staff)} "
-        f"(creator={creators}, admin={admins})[/green]"
-    )
+    ui.progress(f"Staff found: {len(staff)} (creator={creators}, admin={admins})")
 
     # 2) General member scrape
     by_id: dict[int, dict] = dict(staff)
@@ -359,5 +359,5 @@ async def scrape_members(
     rank = {"creator": 0, "admin": 1, "member": 2}
     members.sort(key=lambda m: (rank.get(m.get("role"), 9), (m.get("username") or "").lower()))
 
-    console.print(f"[green] Collected {len(members)} members from {target}[/green]")
+    ui.progress(f"Collected {len(members)} members from {target}")
     return members

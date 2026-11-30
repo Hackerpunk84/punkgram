@@ -39,6 +39,7 @@ from telethon.tl.types import Channel, InputMessagesFilterEmpty
 
 from client import resolve_entity
 from utils import DB_PATH
+import ui
 
 console = Console()
 
@@ -679,6 +680,7 @@ async def _refresh_from_entity(client, ent, labels, *, source: str):
 
 
 def display_fingerprint(fp: dict):
+    ui.report_begin("TRACK · FINGERPRINT", subtitle=str(fp.get("title") or fp.get("channel_id") or ""))
     console.print(
         Panel(
             f"[bold cyan]Fingerprint[/bold cyan]  id={fp.get('channel_id')}\n"
@@ -695,9 +697,11 @@ def display_fingerprint(fp: dict):
     )
     if fp.get("about"):
         console.print(Panel(fp["about"][:500], title="About", border_style="blue"))
+    ui.report_end()
 
 
 def display_track_list(rows: list[dict]):
+    ui.report_begin("TRACK · LIST")
     t = Table(title=f"Channel fingerprints ({len(rows)})", box=box.ROUNDED)
     t.add_column("ID", style="cyan")
     t.add_column("Username", style="green")
@@ -713,6 +717,7 @@ def display_track_list(rows: list[dict]):
             str(r.get("last_seen") or "-")[:19],
         )
     console.print(t)
+    ui.report_end()
 
 
 def display_resolve(result: dict):
@@ -720,6 +725,7 @@ def display_resolve(result: dict):
     color = {"found": "green", "probable": "yellow", "not_found": "red", "unknown": "red"}.get(
         st, "white"
     )
+    ui.report_begin("TRACK · RESOLVE", subtitle=str(st or ""))
     console.print(
         Panel(
             f"[{color}]status={st}[/{color}]  method={result.get('method')}\n"
@@ -761,3 +767,4 @@ def display_resolve(result: dict):
             "Se in lista vedi label drugs/weapons su canali CyberSec: "
             "erano falsi positivi cybercrime — usa track list dopo purge.[/dim]"
         )
+    ui.report_end()

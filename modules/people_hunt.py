@@ -29,7 +29,11 @@ from telethon import TelegramClient
 from telethon.errors import ChatAdminRequiredError, FloodWaitError, UserNotParticipantError
 from telethon.tl.functions.channels import GetFullChannelRequest, GetParticipantRequest, GetParticipantsRequest
 from telethon.tl.functions.contacts import SearchRequest
-from telethon.tl.functions.messages import CheckChatInviteRequest
+from telethon.tl.functions.messages import (
+    CheckChatInviteRequest,
+    GetMessageReactionsListRequest,
+    GetRepliesRequest,
+)
 from telethon.tl.functions.users import GetFullUserRequest
 from telethon.tl.types import (
     Channel,
@@ -45,6 +49,9 @@ from telethon.tl.types import (
     MessageEntityMentionName,
     MessageEntityTextUrl,
     MessageEntityUrl,
+    PeerChannel,
+    PeerChat,
+    PeerUser,
     User,
 )
 
@@ -52,7 +59,17 @@ from client import _extract_invite_hash, resolve_entity
 from modules.channel_intel import AT_RE, extract_pivots_from_text
 from modules.members import _admin_meta, _role_of
 
+import ui
+
 console = Console()
+
+INVITE_PEEK_WARNING = (
+    "INVITE PEEK (sample members): serve un account Telegram NON ancora "
+    "membro del canale — oppure esci dal canale PRIMA, poi rilancia con "
+    "il link t.me/+HASH. Se sei già dentro, CheckChatInvite non espone "
+    "più lo sample participants. Usa --peek-session ALTRO_SESSION_NAME "
+    "con una seconda sessione Telethon non joinata."
+)
 
 # Short alphabet probe — enough to detect if search enum works without flooding
 SEARCH_CHARS = list("abcdefghijklmnopqrstuvwxyz0123456789_")
@@ -614,6 +631,346 @@ def _title_tokens(title: str, about: str) -> list[str]:
     return [t for _, t in scored[:10]]
 
 
+async def hunt_reactions(
+    client: TelegramClient,
+    entity,
+    *,
+    message_limit: int = 40,
+    reactors_per_msg: int = 40,
+) -> dict:
+    """Harvest users who reacted to recent posts (public reactors)."""
+    out = {
+        "messages_checked": 0,
+        "messages_with_reactions": 0,
+        "people": [],
+        "errors": [],
+    }
+    store: dict[int, dict] = {}
+    peer = await client.get_input_entity(entity)
+    async for msg in client.iter_messages(entity, limit=message_limit):
+        out["messages_checked"] += 1
+        reactions = getattr(msg, "reactions", None)
+        if not reactions or not getattr(reactions, "results", None):
+            continue
+        out["messages_with_reactions"] += 1
+        offset = None
+        try:
+            while True:
+                res = await client(
+                    GetMessageReactionsListRequest(
+                        peer=peer,
+                        id=msg.id,
+                        limit=reactors_per_msg,
+                        reaction=None,
+                        offset=offset,
+                    )
+                )
+                for u in res.users or []:
+                    if isinstance(u, User):
+                        _merge_person(
+                            store, _user_row(u, source=f"reaction:msg{msg.id}")
+                        )
+                offset = getattr(res, "next_offset", None)
+                if not offset:
+                    break
+                await asyncio.sleep(0.2)
+        except FloodWaitError as e:
+            wait = min(int(e.seconds), 15)
+            out["errors"].append(f"msg={msg.id} FloodWait {e.seconds}s")
+            await asyncio.sleep(wait)
+        except Exception as e:
+            out["errors"].append(f"msg={msg.id} {type(e).__name__}: {e}")
+        await asyncio.sleep(0.15)
+    out["people"] = list(store.values())
+    return out
+
+
+async def hunt_forwards(
+    client: TelegramClient,
+    entity,
+    *,
+    message_limit: int = 80,
+) -> dict:
+    """Harvest forward sources (users/channels that appear in fwd_from)."""
+    out = {
+        "messages_checked": 0,
+        "forwards_found": 0,
+        "people": [],
+        "channels": [],
+        "errors": [],
+    }
+    store: dict[int, dict] = {}
+    chans: dict[int, dict] = {}
+
+    async for msg in client.iter_messages(entity, limit=message_limit):
+        out["messages_checked"] += 1
+        fwd = getattr(msg, "fwd_from", None)
+        if not fwd:
+            continue
+        out["forwards_found"] += 1
+        from_id = getattr(fwd, "from_id", None)
+        from_name = getattr(fwd, "from_name", None)
+        try:
+            if isinstance(from_id, PeerUser):
+                ent = await client.get_entity(from_id.user_id)
+                if isinstance(ent, User):
+                    row = _user_row(ent, source=f"forward:msg{msg.id}")
+                    if from_name and not row.get("first_name"):
+                        row["first_name"] = from_name
+                    _merge_person(store, row)
+            elif isinstance(from_id, (PeerChannel, PeerChat)):
+                cid = getattr(from_id, "channel_id", None) or getattr(
+                    from_id, "chat_id", None
+                )
+                try:
+                    ent = await client.get_entity(from_id)
+                    chans[cid or ent.id] = {
+                        "id": getattr(ent, "id", cid),
+                        "title": getattr(ent, "title", None) or from_name,
+                        "username": getattr(ent, "username", None),
+                        "source": f"forward:msg{msg.id}",
+                        "role": "channel/chat",
+                    }
+                except Exception:
+                    if cid:
+                        chans[cid] = {
+                            "id": cid,
+                            "title": from_name,
+                            "username": None,
+                            "source": f"forward:msg{msg.id}",
+                            "role": "channel/chat",
+                        }
+            elif from_name:
+                # Hidden forward — keep as note stub (no id)
+                out["errors"].append(
+                    f"msg={msg.id} hidden forward name={from_name!r}"
+                )
+        except FloodWaitError as e:
+            await asyncio.sleep(min(int(e.seconds), 12))
+        except Exception as e:
+            out["errors"].append(f"msg={msg.id} {type(e).__name__}: {e}")
+        await asyncio.sleep(0.05)
+
+    out["people"] = list(store.values())
+    out["channels"] = list(chans.values())
+    return out
+
+
+async def hunt_invite_peek_with_session(
+    invite_target: str,
+    *,
+    peek_session: str | None = None,
+) -> dict:
+    """Invite peek using optional second Telethon session (not joined).
+
+    WARNING: the main account already inside the channel cannot see the sample.
+    Needs a NEW account not joined, OR leave the channel first on this account.
+    """
+    import config
+    from telethon import TelegramClient as TGClient
+
+    out = {
+        "status": None,
+        "warning": INVITE_PEEK_WARNING,
+        "peek_session": peek_session,
+        "people": [],
+        "error": None,
+        "invite_peek": None,
+    }
+
+    console.print(f"[bold yellow]⚠ {INVITE_PEEK_WARNING}[/bold yellow]")
+
+    invite_hash = _extract_invite_hash(invite_target)
+    if not invite_hash:
+        out["status"] = "no_invite_hash"
+        out["error"] = (
+            "Serve un link invite t.me/+HASH per lo peek. "
+            "Con solo titolo/id non si può CheckChatInvite."
+        )
+        return out
+
+    if not peek_session:
+        out["status"] = "needs_fresh_account"
+        out["error"] = (
+            "Nessuna --peek-session. Opzioni: "
+            "(1) crea seconda sessione Telethon non joinata e passa "
+            "--peek-session NOME_SESSIONE  "
+            "(2) esci dal canale su QUESTO account, poi rilancia "
+            "people-hunt -t 'https://t.me/+HASH' (senza essere membro)."
+        )
+        return out
+
+    config.require_config()
+    # Direct session file — do not clone the main run session
+    session_path = peek_session
+    client2 = TGClient(
+        session_path,
+        config.API_ID,
+        config.API_HASH,
+        connection_retries=3,
+        retry_delay=2,
+    )
+    try:
+        await client2.connect()
+        if not await client2.is_user_authorized():
+            out["status"] = "peek_session_unauthorized"
+            out["error"] = (
+                f"Sessione «{peek_session}» non autorizzata. "
+                f"Fai prima login: SESSION_NAME={peek_session} python punkgram.py "
+                f"(menu TEST) con un account NON joinato al canale."
+            )
+            return out
+        peek = await hunt_invite_peek(client2, invite_target)
+        out["invite_peek"] = peek
+        out["status"] = peek.get("status")
+        out["people"] = peek.get("people") or []
+        if peek.get("status") == "already_member":
+            out["error"] = (
+                f"Anche «{peek_session}» risulta già membro. "
+                f"Usa un account diverso oppure fai leave dal canale su quella sessione."
+            )
+        elif out["people"]:
+            console.print(
+                f"[green] Peek OK via «{peek_session}» → "
+                f"{len(out['people'])} utenti sample[/green]"
+            )
+    except Exception as e:
+        out["status"] = "error"
+        out["error"] = f"{type(e).__name__}: {e}"
+    finally:
+        try:
+            await client2.disconnect()
+        except Exception:
+            pass
+    return out
+
+
+async def hunt_homonym_and_replies(
+    client: TelegramClient,
+    entity,
+    *,
+    title: str,
+    message_limit: int = 40,
+    replies_per_msg: int = 30,
+) -> dict:
+    """Find same-name megagroups via contacts.Search + harvest GetReplies authors."""
+    out = {
+        "homonym_groups": [],
+        "replies_people": [],
+        "messages_with_replies": 0,
+        "errors": [],
+    }
+    store: dict[int, dict] = {}
+
+    # Homonym search: compact title tokens
+    seeds = []
+    compact = re.sub(r"[^A-Za-z0-9_]", "", title or "")
+    if compact and len(compact) >= 5:
+        seeds.append(compact)
+    for t in re.findall(r"[A-Za-z][A-Za-z0-9_]{4,}", title or ""):
+        if t.lower() not in {s.lower() for s in seeds}:
+            seeds.append(t)
+    seeds = seeds[:3]
+
+    seen_ch: set[int] = set()
+    if isinstance(entity, Channel):
+        seen_ch.add(entity.id)
+
+    for q in seeds:
+        try:
+            res = await client(SearchRequest(q=q[:100], limit=15))
+            for ch in res.chats or []:
+                if not isinstance(ch, Channel):
+                    continue
+                if ch.id in seen_ch:
+                    continue
+                # Keep megagroups (enumerable) and sibling broadcasts (graph)
+                if not (ch.megagroup or ch.broadcast):
+                    continue
+                seen_ch.add(ch.id)
+                out["homonym_groups"].append(
+                    {
+                        "id": ch.id,
+                        "title": ch.title,
+                        "username": ch.username,
+                        "megagroup": bool(ch.megagroup),
+                        "broadcast": bool(ch.broadcast),
+                        "query": q,
+                        "source": "homonym_search",
+                    }
+                )
+        except FloodWaitError as e:
+            await asyncio.sleep(min(int(e.seconds), 12))
+        except Exception as e:
+            out["errors"].append(f"homonym q={q}: {type(e).__name__}: {e}")
+        await asyncio.sleep(0.3)
+
+    # GetReplies on posts that advertise a discussion / replies flag
+    peer = await client.get_input_entity(entity)
+    async for msg in client.iter_messages(entity, limit=message_limit):
+        replies_meta = getattr(msg, "replies", None)
+        replies_count = getattr(replies_meta, "replies", None) if replies_meta else None
+        if not replies_count:
+            continue
+        out["messages_with_replies"] += 1
+        try:
+            res = await client(
+                GetRepliesRequest(
+                    peer=peer,
+                    msg_id=msg.id,
+                    offset_id=0,
+                    offset_date=None,
+                    add_offset=0,
+                    limit=replies_per_msg,
+                    max_id=0,
+                    min_id=0,
+                    hash=0,
+                )
+            )
+            for u in res.users or []:
+                if isinstance(u, User):
+                    _merge_person(
+                        store, _user_row(u, source=f"replies:msg{msg.id}")
+                    )
+        except FloodWaitError as e:
+            out["errors"].append(f"replies msg={msg.id} FloodWait {e.seconds}s")
+            await asyncio.sleep(min(int(e.seconds), 12))
+        except Exception as e:
+            out["errors"].append(f"replies msg={msg.id} {type(e).__name__}: {e}")
+        await asyncio.sleep(0.2)
+
+    # Also try GetReplies / member scrape on top homonym megagroups (max 2)
+    for hg in out["homonym_groups"][:2]:
+        if not hg.get("megagroup"):
+            continue
+        try:
+            hg_ent = await client.get_entity(hg["id"])
+            ab = await hunt_admins_bots(client, hg_ent)
+            for row in (ab.get("admins") or []) + (ab.get("bots") or []):
+                row = dict(row)
+                src = row.get("source") or "homonym"
+                row["source"] = f"homonym:{hg.get('username') or hg['id']}:{src}"
+                _merge_person(store, row)
+            # recent messages authors
+            async for msg in client.iter_messages(hg_ent, limit=25):
+                if msg.sender_id and isinstance(msg.sender, User):
+                    _merge_person(
+                        store,
+                        _user_row(
+                            msg.sender,
+                            source=f"homonym_msg:{hg.get('username') or hg['id']}",
+                        ),
+                    )
+        except Exception as e:
+            out["errors"].append(
+                f"homonym scrape {hg.get('id')}: {type(e).__name__}: {e}"
+            )
+        await asyncio.sleep(0.3)
+
+    out["replies_people"] = list(store.values())
+    return out
+
+
 async def gather_people_hunt(
     client: TelegramClient,
     target: str,
@@ -622,6 +979,9 @@ async def gather_people_hunt(
     message_limit: int = 150,
     alphabet: bool = True,
     enrich: bool = True,
+    advanced: bool = True,
+    peek_session: str | None = None,
+    invite_link: str | None = None,
 ) -> dict:
     """Run the full people-hunt suite against a channel/group target."""
     scraped_at = datetime.utcnow().isoformat() + "Z"
@@ -630,10 +990,14 @@ async def gather_people_hunt(
         "scraped_at": scraped_at,
         "channel": {},
         "invite_peek": {},
+        "invite_peek_advanced": {},
         "admins_bots": {},
         "alphabet_search": {},
         "contacts_searches": [],
         "mentions": {},
+        "reactions": {},
+        "forwards": {},
+        "homonym_replies": {},
         "participant_probes": [],
         "people": [],
         "notes": [],
@@ -641,7 +1005,7 @@ async def gather_people_hunt(
     }
 
     # 1) Invite peek (works even before join)
-    console.print("[cyan][1/6] Invite peek (CheckChatInvite)...[/cyan]")
+    ui.progress("[1/10] Invite peek (CheckChatInvite)…")
     report["invite_peek"] = await hunt_invite_peek(client, target)
     peek_people = report["invite_peek"].get("people") or []
     if peek_people:
@@ -649,15 +1013,50 @@ async def gather_people_hunt(
             f"Invite peek ha esposto {len(peek_people)} user sample senza essere admin."
         )
     elif report["invite_peek"].get("status") == "already_member":
+        report["notes"].append(INVITE_PEEK_WARNING)
+        console.print(f"[bold yellow]⚠ {INVITE_PEEK_WARNING}[/bold yellow]")
+    elif report["invite_peek"].get("status") == "no_invite_hash":
         report["notes"].append(
-            "Invite peek: già membro → Telegram non restituisce più lo sample "
-            "participants. Per catturarlo: CheckChatInvite PRIMA del join "
-            "(seconda sessione / account non ancora dentro)."
+            "Nessun invite hash nel target. Per peek: passa -t 'https://t.me/+HASH' "
+            "oppure --invite-link 'https://t.me/+HASH'."
         )
     report["api_status"]["invite_peek"] = report["invite_peek"].get("status")
 
+    # 1b) Advanced invite peek via second session / fresh account
+    peek_target = invite_link or target
+    need_fresh = (
+        report["invite_peek"].get("status") in ("already_member", "no_invite_hash")
+        or not peek_people
+    )
+    if advanced and need_fresh:
+        ui.progress("[1b/10] Invite peek avanzato (2ª sessione / leave)…")
+        if not _extract_invite_hash(peek_target):
+            adv_peek = {
+                "status": "no_invite_hash",
+                "warning": INVITE_PEEK_WARNING,
+                "peek_session": peek_session,
+                "people": [],
+                "error": (
+                    "Per il peek serve --invite-link 'https://t.me/+HASH' "
+                    "(e account non joinato via --peek-session, oppure leave dal canale)."
+                ),
+            }
+            console.print(f"[bold yellow]⚠ {INVITE_PEEK_WARNING}[/bold yellow]")
+        else:
+            adv_peek = await hunt_invite_peek_with_session(
+                peek_target, peek_session=peek_session
+            )
+        report["invite_peek_advanced"] = adv_peek
+        report["api_status"]["invite_peek_advanced"] = adv_peek.get("status")
+        if adv_peek.get("warning"):
+            report["notes"].append(adv_peek["warning"])
+        if adv_peek.get("error"):
+            report["notes"].append(adv_peek["error"])
+        for row in adv_peek.get("people") or []:
+            peek_people.append(row)
+
     # 2) Resolve entity (join if needed)
-    console.print("[cyan][2/6] Resolve channel entity...[/cyan]")
+    ui.progress("[2/10] Resolve channel entity…")
     try:
         entity = await resolve_entity(client, target, join_invite=join_invite)
     except Exception as e:
@@ -702,7 +1101,7 @@ async def gather_people_hunt(
         _merge_person(store, row)
 
     # 3) Admins + bots filters
-    console.print("[cyan][3/6] Admins + Bots filters...[/cyan]")
+    ui.progress("[3/10] Admins + Bots filters…")
     if isinstance(entity, Channel):
         ab = await hunt_admins_bots(client, entity)
         report["admins_bots"] = {
@@ -729,7 +1128,7 @@ async def gather_people_hunt(
         report["api_status"]["bots_filter"] = "skipped_not_channel"
 
     # 4) Alphabet search probe
-    console.print("[cyan][4/6] Alphabet search probe...[/cyan]")
+    ui.progress("[4/10] Alphabet search probe…")
     if alphabet and isinstance(entity, Channel):
         alpha = await hunt_alphabet_search(client, entity)
         report["alphabet_search"] = {
@@ -753,7 +1152,7 @@ async def gather_people_hunt(
         report["api_status"]["alphabet_search"] = "skipped"
 
     # 5) contacts.Search on title tokens
-    console.print("[cyan][5/6] contacts.Search su token titolo/about...[/cyan]")
+    ui.progress("[5/10] contacts.Search su token titolo/about…")
     title = report["channel"].get("title") or ""
     tokens = _title_tokens(title, about)
     # Target string extras: chunks + compact (NoName057(16)🇷🇺 → NoName05716)
@@ -778,7 +1177,7 @@ async def gather_people_hunt(
         return (-brand, -len(t), low)
 
     tokens = sorted(dict.fromkeys(tokens), key=_tok_rank)[:8]
-    console.print(f"[dim]  tokens → {', '.join(tokens)}[/dim]")
+    ui.progress(f"tokens → {', '.join(tokens)}")
     for tok in tokens:
         cs = await hunt_contacts_search(client, tok, limit=15)
         report["contacts_searches"].append(cs)
@@ -788,7 +1187,7 @@ async def gather_people_hunt(
     report["api_status"]["contacts_search"] = f"{len(tokens)} queries"
 
     # 6) Mentions from about + posts
-    console.print("[cyan][6/6] Mention harvest + resolve...[/cyan]")
+    ui.progress("[6/10] Mention harvest + resolve…")
     if isinstance(entity, Channel):
         mentions = await hunt_mentions_from_channel(
             client, entity, about, message_limit=message_limit
@@ -801,16 +1200,123 @@ async def gather_people_hunt(
             f"{len(mentions.get('resolved') or [])} resolved"
         )
 
-    # Optional: GetParticipant probe on discovered IDs
+    # 7) Reactions harvest
+    if advanced and isinstance(entity, Channel):
+        ui.progress("[7/10] Reactions harvest (GetMessageReactionsList)…")
+        react = await hunt_reactions(
+            client, entity, message_limit=min(40, message_limit)
+        )
+        report["reactions"] = {
+            "messages_checked": react.get("messages_checked"),
+            "messages_with_reactions": react.get("messages_with_reactions"),
+            "people_count": len(react.get("people") or []),
+            "errors": (react.get("errors") or [])[:8],
+            "people": react.get("people") or [],
+        }
+        for row in react.get("people") or []:
+            _merge_person(store, row)
+        report["api_status"]["reactions"] = (
+            f"{len(react.get('people') or [])} reactors"
+            if react.get("people")
+            else ("empty" if not react.get("errors") else "error/partial")
+        )
+        if react.get("people"):
+            report["notes"].append(
+                f"Reactions → {len(react['people'])} utenti che hanno reagito ai post."
+            )
+    else:
+        report["api_status"]["reactions"] = "skipped"
+
+    # 8) Forward graph
+    if advanced and isinstance(entity, Channel):
+        ui.progress("[8/10] Forward harvest (fwd_from)…")
+        fwd = await hunt_forwards(
+            client, entity, message_limit=min(80, max(message_limit, 40))
+        )
+        report["forwards"] = {
+            "messages_checked": fwd.get("messages_checked"),
+            "forwards_found": fwd.get("forwards_found"),
+            "people_count": len(fwd.get("people") or []),
+            "channels": fwd.get("channels") or [],
+            "errors": (fwd.get("errors") or [])[:8],
+            "people": fwd.get("people") or [],
+        }
+        for row in fwd.get("people") or []:
+            _merge_person(store, row)
+        report["api_status"]["forwards"] = (
+            f"{len(fwd.get('people') or [])} users / "
+            f"{len(fwd.get('channels') or [])} channels"
+        )
+        if fwd.get("people") or fwd.get("channels"):
+            report["notes"].append(
+                f"Forwards → {len(fwd.get('people') or [])} user + "
+                f"{len(fwd.get('channels') or [])} canali sorgente."
+            )
+    else:
+        report["api_status"]["forwards"] = "skipped"
+
+    # 9) Homonym megagroups + GetReplies
+    if advanced and isinstance(entity, Channel):
+        ui.progress("[9/10] Homonym megagroups + GetReplies…")
+        hr = await hunt_homonym_and_replies(
+            client,
+            entity,
+            title=report["channel"].get("title") or target,
+            message_limit=min(40, message_limit),
+        )
+        report["homonym_replies"] = {
+            "homonym_groups": hr.get("homonym_groups") or [],
+            "messages_with_replies": hr.get("messages_with_replies"),
+            "people_count": len(hr.get("replies_people") or []),
+            "errors": (hr.get("errors") or [])[:8],
+            "people": hr.get("replies_people") or [],
+        }
+        for row in hr.get("replies_people") or []:
+            _merge_person(store, row)
+        report["api_status"]["homonym_replies"] = (
+            f"{len(hr.get('homonym_groups') or [])} groups / "
+            f"{len(hr.get('replies_people') or [])} people"
+        )
+        if hr.get("homonym_groups"):
+            report["notes"].append(
+                f"Homonym → {len(hr['homonym_groups'])} gruppi/canali omonimi trovati."
+            )
+        if hr.get("replies_people"):
+            report["notes"].append(
+                f"Replies/homonym → {len(hr['replies_people'])} identità."
+            )
+    else:
+        report["api_status"]["homonym_replies"] = "skipped"
+
+    # 10) GetParticipant probe on discovered IDs + anti-noise filter
+    # Soft sources (contacts/homonym) often return unrelated users with similar names.
+    TRUSTED_SOURCES = {
+        "invite_peek",
+        "admins_filter",
+        "bots_filter",
+        "alphabet_search",
+        "mention",
+        "mention_id",
+        "reactions",
+        "forwards",
+        "get_participant",
+        "replies",
+        "homonym_replies",
+    }
     discovered_ids = list(store.keys())
+    confirmed_ids: set[int] = set()
+    probe_possible = False
     if discovered_ids and isinstance(entity, Channel):
-        console.print(
-            f"[cyan] Probe GetParticipant su {min(len(discovered_ids), 50)} id noti...[/cyan]"
+        ui.progress(
+            f"[10/10] Probe GetParticipant su "
+            f"{min(len(discovered_ids), 50)} id noti…"
         )
         probes = await probe_get_participant(client, entity, discovered_ids)
         report["participant_probes"] = probes
         for p in probes:
-            if p.get("in_channel") and p.get("id"):
+            if p.get("in_channel") is True and p.get("id"):
+                confirmed_ids.add(int(p["id"]))
+                probe_possible = True
                 _merge_person(
                     store,
                     {
@@ -826,22 +1332,63 @@ async def gather_people_hunt(
                         "admin_title": p.get("admin_title"),
                         "admin_rights": p.get("admin_rights"),
                         "source": "get_participant",
+                        "membership": "confirmed",
                     },
                 )
-        confirmed = sum(1 for p in probes if p.get("in_channel") is True)
-        if confirmed:
+            elif p.get("in_channel") is False and p.get("id"):
+                probe_possible = True
+            elif p.get("in_channel") is None and p.get("error"):
+                # ChatAdminRequired / other — cannot filter by membership
+                pass
+        if confirmed_ids:
             report["notes"].append(
-                f"GetParticipant ha confermato {confirmed} utenti presenti nel canale."
+                f"GetParticipant ha confermato {len(confirmed_ids)} utenti presenti nel canale."
             )
+
+    # Drop soft-source noise when probe proves they are NOT in the channel
+    dropped = 0
+    if probe_possible:
+        keep: dict[int, dict] = {}
+        for uid, row in store.items():
+            sources = set(row.get("sources") or ([row.get("source")] if row.get("source") else []))
+            trusted = bool(sources & TRUSTED_SOURCES) or row.get("role") in (
+                "creator",
+                "admin",
+            )
+            if uid in confirmed_ids:
+                row["membership"] = "confirmed"
+                keep[uid] = row
+            elif any(
+                (p.get("id") == uid and p.get("in_channel") is False)
+                for p in (report.get("participant_probes") or [])
+            ):
+                # Explicitly not a member — drop unless trusted admin filter already had them
+                if trusted and row.get("role") in ("creator", "admin"):
+                    row["membership"] = "confirmed"
+                    keep[uid] = row
+                else:
+                    dropped += 1
+            else:
+                # Probe inconclusive for this id — keep but mark
+                row["membership"] = "unconfirmed"
+                keep[uid] = row
+        store = keep
+        if dropped:
+            report["notes"].append(
+                f"Anti-noise: rimossi {dropped} user da contacts/homonym "
+                f"NON presenti nel canale (GetParticipant=false)."
+            )
+            report["api_status"]["anti_noise_dropped"] = dropped
 
     people = list(store.values())
     if enrich and people:
-        console.print(f"[cyan] Enrich GetFullUser su max 25 profili...[/cyan]")
+        ui.progress("Enrich GetFullUser su max 25 profili…")
         people = await enrich_full_users(client, people, max_users=25)
 
     rank = {"creator": 0, "admin": 1, "bot": 2, "user": 3, "member": 3, "channel/chat": 4}
     people.sort(
         key=lambda m: (
+            0 if m.get("membership") == "confirmed" else 1,
             rank.get(m.get("role"), 9),
             (m.get("username") or "").lower(),
         )
@@ -859,6 +1406,10 @@ async def gather_people_hunt(
 def display_people_hunt(report: dict):
     """Rich report for people-hunt results."""
     ch = report.get("channel") or {}
+    ui.report_begin(
+        "PEOPLE-HUNT",
+        subtitle=str(ch.get("title") or report.get("queried_target") or ""),
+    )
     console.print(
         Panel(
             f"[bold cyan]People Hunt: {ch.get('title') or report.get('queried_target')}[/bold cyan]\n"
@@ -889,15 +1440,54 @@ def display_people_hunt(report: dict):
             f"count≈{peek.get('participants_count')}  "
             f"sample={len(peek.get('people') or [])}[/dim]"
         )
+    adv = report.get("invite_peek_advanced") or {}
+    if adv:
+        console.print(
+            f"[dim]Invite peek advanced: status={adv.get('status')}  "
+            f"session={adv.get('peek_session') or '-'}  "
+            f"sample={len(adv.get('people') or [])}[/dim]"
+        )
+        if adv.get("warning"):
+            console.print(f"[bold yellow]⚠ {adv['warning']}[/bold yellow]")
+
+    react = report.get("reactions") or {}
+    if react.get("people_count"):
+        console.print(
+            f"[dim]Reactions: checked={react.get('messages_checked')}  "
+            f"with_react={react.get('messages_with_reactions')}  "
+            f"people={react.get('people_count')}[/dim]"
+        )
+    fwd = report.get("forwards") or {}
+    if fwd.get("forwards_found"):
+        console.print(
+            f"[dim]Forwards: found={fwd.get('forwards_found')}  "
+            f"users={fwd.get('people_count')}  "
+            f"channels={len(fwd.get('channels') or [])}[/dim]"
+        )
+    hr = report.get("homonym_replies") or {}
+    if hr.get("homonym_groups") or hr.get("people_count"):
+        console.print(
+            f"[dim]Homonym/replies: groups={len(hr.get('homonym_groups') or [])}  "
+            f"people={hr.get('people_count')}  "
+            f"msgs_with_replies={hr.get('messages_with_replies')}[/dim]"
+        )
+        for g in (hr.get("homonym_groups") or [])[:6]:
+            console.print(
+                f"[dim]  · {g.get('title')} "
+                f"@{g.get('username') or '-'} "
+                f"mega={g.get('megagroup')}[/dim]"
+            )
 
     people = report.get("people") or []
     if not people:
         console.print("[yellow] Nessuna identità aggregata.[/yellow]")
+        ui.report_end()
         return
 
     table = Table(title=f"Identità aggregate ({len(people)})", box=box.ROUNDED)
     table.add_column("#", style="dim", width=4, justify="right")
     table.add_column("Role", style="magenta", width=10)
+    table.add_column("In", style="green", width=5)
     table.add_column("ID", style="cyan")
     table.add_column("Username", style="green")
     table.add_column("Name")
@@ -912,9 +1502,12 @@ def display_people_hunt(report: dict):
         about = ""
         if isinstance(m.get("full"), dict):
             about = (m["full"].get("about") or "")[:40]
+        memb = m.get("membership") or "-"
+        memb_s = {"confirmed": "✔", "unconfirmed": "?", "false": "✖"}.get(memb, memb[:1])
         table.add_row(
             str(i),
             str(m.get("role") or "?"),
+            memb_s,
             str(m.get("id")),
             uname,
             name[:28],
@@ -924,3 +1517,4 @@ def display_people_hunt(report: dict):
     console.print(table)
     if len(people) > 60:
         console.print(f"[dim]… altri {len(people) - 60} in JSON.[/dim]")
+    ui.report_end()

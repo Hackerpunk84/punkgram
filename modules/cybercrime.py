@@ -23,6 +23,8 @@ from telethon.tl.functions.contacts import SearchRequest
 from telethon.tl.functions.messages import SearchGlobalRequest
 from telethon.tl.types import Channel, InputMessagesFilterEmpty
 
+import ui
+
 console = Console()
 
 # ---------------------------------------------------------------------------
@@ -205,6 +207,14 @@ KEYWORD_PACKS: dict[str, list[str]] = {
     ],
     # --- fraud / other illicit ---
     "fraud": [
+        # megagroup-first (enumerable members) — prefer these over broadcast-only
+        "otp bot group",
+        "otp group",
+        "phishing kit group",
+        "logs market group",
+        "fraud chat",
+        "carding group",
+        "cvv shop chat",
         "phishing kit",
         "scam panel",
         "bank log sell",
@@ -773,7 +783,7 @@ async def discover_cybercrime(
             return {"skipped": True, "hits_kept": 0}
         ran_keys.add(key)
 
-        console.print(f"[cyan][{tag}][/cyan] pack={pname}  q='{q}'")
+        ui.progress(f"[{tag}] pack={pname}  q='{q}'")
         # Deep secondary passes: contacts(+global) only — avoid FloodWait storms
         secondary = str(tag).startswith("deep-")
         hits = await search_contacts(client, q, pack=pname, limit=limit_per_query)
@@ -887,7 +897,7 @@ async def discover_cybercrime(
         scan_pack = pack if pack not in ("all", "custom") else (
             queries[0][0] if queries else "hacktivism"
         )
-        console.print(f"[cyan][deep] dialogs.scan[/cyan] pack={scan_pack}")
+        ui.progress(f"[deep] dialogs.scan pack={scan_pack}")
         try:
             dhits = await sx.scan_dialogs_for_relevance(
                 client,
@@ -934,11 +944,27 @@ async def discover_cybercrime(
         for seed in seeds:
             await _run_one(str(pivot_pack), seed, tag="deep-pivot")
 
-    channels = sorted(
-        by_id.values(),
-        key=lambda x: (-len(x.get("matched_queries") or []), (x.get("title") or "")),
-    )
+    def _hit_rank(x: dict) -> tuple:
+        """Prefer megagroups / no-username (harder surface) over plain broadcasts."""
+        mega = 1 if x.get("megagroup") else 0
+        nouser = 1 if not x.get("username") else 0
+        not_bc = 0 if x.get("broadcast") else 1
+        hits = len(x.get("matched_queries") or [])
+        return (-mega, -nouser, -not_bc, -hits, (x.get("title") or ""))
+
+    channels = sorted(by_id.values(), key=_hit_rank)
+    for ch in channels:
+        ch["osint_score"] = {
+            "megagroup": bool(ch.get("megagroup")),
+            "no_username": not bool(ch.get("username")),
+            "broadcast": bool(ch.get("broadcast")),
+            "matched_queries": len(ch.get("matched_queries") or []),
+        }
     report["channels"] = channels
+    report["notes"].append(
+        "Ranking: megagroup > no_username > non-broadcast > hit count "
+        "(megagroup/no-@ = migliore enum members)."
+    )
     report["filtered_noise"] = noise
     report["raw_hits_total"] = raw_total
     report["free_api_hits"] = free_sources_hit
@@ -971,8 +997,8 @@ async def discover_cybercrime(
         )
 
     if fingerprint and channels:
-        console.print(
-            f"[cyan] Fingerprinting {min(len(channels), 40)} channels for long-term track...[/cyan]"
+        ui.progress(
+            f"Fingerprinting {min(len(channels), 40)} channels for long-term track…"
         )
         for ch in channels[:40]:
             target = f"@{ch['username']}" if ch.get("username") else str(ch["id"])
@@ -1017,6 +1043,7 @@ async def discover_cybercrime(
 
 
 def display_cybercrime(report: dict):
+    ui.report_begin("CYBERCRIME", subtitle=str(report.get("pack") or ""))
     console.print(
         Panel(
             f"[bold cyan]Cybercrime discovery[/bold cyan]\n"
@@ -1036,6 +1063,7 @@ def display_cybercrime(report: dict):
     t.add_column("Username", style="green")
     t.add_column("Title")
     t.add_column("Type", style="magenta")
+    t.add_column("Mega", justify="center", style="bold")
     t.add_column("Packs", style="dim")
     t.add_column("APIs", style="dim")
     t.add_column("Hits", justify="right")
@@ -1051,12 +1079,14 @@ def display_cybercrime(report: dict):
             for s in (ch.get("sources") or [ch.get("source")])
             if s
         )[:24]
+        mega_mark = "★" if ch.get("megagroup") else ("·" if not ch.get("username") else "")
         t.add_row(
             str(i),
             str(ch.get("id")),
-            f"@{ch['username']}" if ch.get("username") else "-",
+            f"@{ch['username']}" if ch.get("username") else "[yellow]-[/yellow]",
             (ch.get("title") or "-")[:36],
             kind,
+            mega_mark,
             ",".join(ch.get("matched_packs") or [])[:20],
             apis or "-",
             str(len(ch.get("matched_queries") or [])),
@@ -1076,3 +1106,4 @@ def display_cybercrime(report: dict):
             f"[green]✔ Fingerprint salvati: {len(fps)} "
             f"(ri-trova con menu TRACK / python punkgram.py track resolve -i ID)[/green]"
         )
+    ui.report_end()

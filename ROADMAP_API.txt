@@ -25,24 +25,22 @@ IMPLEMENTATO in v0.3 (cybercrime + track)
 [x] track add / list / show / resolve (ri-trova dopo rename)
 [x] Auto-fingerprint da cybercrime hits
 
-PROSSIME ITERAZIONI (priorità per broadcast tipo NoName)
---------------------------------------------------------
-P1  Invite peek pre-join (second session)
-    - account B non joinato → CheckChatInvite → salva sample users
-    - poi confronta con account A già dentro
+IMPLEMENTATO advanced people-hunt (inside paths)
+-----------------------------------------------
+[x] GetMessageReactionsList — reactors su post recenti
+[x] Forward harvest (fwd_from) — user/canali sorgente
+[x] Invite peek 2ª sessione (--peek-session) + warning:
+    serve account NON joinato OPPURE leave dal canale prima;
+    --invite-link t.me/+HASH se -t è solo titolo/id
+[x] Homonym megagroups (contacts.Search) + GetReplies + scrape admin/msg
 
-P1  messages.GetReplies / discussion harvest
-    - se compare linked_chat_id: enum members + reply authors
-    - anche senza link ufficiale: cerca gruppi omonimi via contacts.Search
-
+PROSSIME ITERAZIONI
+-------------------
 P1  ChannelParticipantsMentions / Recent / Contacts
     - a volte espongono sottoinsiemi diversi da Search("")
 
 P2  messages.Search + SearchGlobal
     - keyword sul canale / global: username admin, "admin", firme
-
-P2  GetMessageReactionsList
-    - reactor = utenti che interagiscono coi post (se reaction pubbliche)
 
 P2  channels.GetAdminLog  (solo se admin)
     - audit log: join/leave, promote, title change

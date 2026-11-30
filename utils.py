@@ -79,6 +79,12 @@ async def init_db():
         await ensure_track_tables()
     except Exception as e:
         log(f"channel_track tables defer: {e}", "warning")
+    try:
+        from modules.watchlist import ensure_watchlist_tables
+
+        await ensure_watchlist_tables()
+    except Exception as e:
+        log(f"watchlist tables defer: {e}", "warning")
     log(f"Database ready at {DB_PATH}")
 
 

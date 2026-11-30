@@ -24,6 +24,8 @@ from telethon import TelegramClient
 from telethon.errors import FloodWaitError
 from telethon.tl.types import MessageMediaDocument, MessageMediaPhoto
 
+import ui
+
 console = Console()
 
 # Skip huge videos by default (Telegram DC switches make them look "stuck")
@@ -125,6 +127,15 @@ def _media_label(raw) -> str:
     return name
 
 
+def _is_image_media(media) -> bool:
+    if isinstance(media, MessageMediaPhoto):
+        return True
+    if isinstance(media, MessageMediaDocument):
+        mime = (getattr(getattr(media, "document", None), "mime_type", None) or "").lower()
+        return mime.startswith("image/")
+    return False
+
+
 async def download_media_from_messages(
     client: TelegramClient,
     messages: list[dict],
@@ -134,6 +145,7 @@ async def download_media_from_messages(
     max_files: int | None = None,
     max_bytes: int = DEFAULT_MAX_BYTES,
     timeout_s: float = DEFAULT_TIMEOUT_S,
+    images_only: bool = False,
 ) -> list[dict]:
     """Download media attachments with progress, size guard and per-file timeout.
 
@@ -144,12 +156,39 @@ async def download_media_from_messages(
     results: list[dict] = []
     skipped: list[dict] = []
 
-    # Only messages that actually have media
+    # Only messages that actually have media — prefer photos (EXIF/GPS) over huge videos
     candidates = [m for m in messages if m.get("has_media") or m.get("_raw_msg")]
+    with_flag = [m for m in candidates if m.get("has_media")]
+    pool = with_flag or candidates
+
+    def _photo_first(m: dict) -> tuple:
+        raw = m.get("_raw_msg")
+        media = getattr(raw, "media", None) if raw is not None else None
+        is_img = _is_image_media(media)
+        return (0 if is_img else 1, -(m.get("message_id") or 0))
+
+    if images_only:
+        filtered = []
+        for m in pool:
+            raw = m.get("_raw_msg")
+            media = getattr(raw, "media", None) if raw is not None else None
+            if _is_image_media(media):
+                filtered.append(m)
+            else:
+                skipped.append(
+                    {
+                        "message_id": m.get("message_id"),
+                        "reason": "not_image",
+                        "label": _media_label(raw) if raw else "?",
+                    }
+                )
+        pool = filtered
+
+    pool = sorted(pool, key=_photo_first)
     if max_files is not None:
-        # Prefer items already flagged has_media; cap downloads
-        with_flag = [m for m in candidates if m.get("has_media")]
-        candidates = (with_flag or candidates)[: max(0, max_files)]
+        candidates = pool[: max(0, max_files)]
+    else:
+        candidates = pool
 
     if not candidates:
         console.print("[yellow] Nessun messaggio con media nel sample.[/yellow]")
@@ -195,7 +234,16 @@ async def download_media_from_messages(
             )
             continue
 
-        console.print(f"[cyan]↓ [{idx}/{len(candidates)}] msg {mid}  {label}[/cyan]")
+        # Images get a longer timeout — GPS EXIF is the high-value case
+        is_imageish = isinstance(raw.media, MessageMediaPhoto) or (
+            isinstance(raw.media, MessageMediaDocument)
+            and str(getattr(getattr(raw.media, "document", None), "mime_type", "") or "")
+            .lower()
+            .startswith("image/")
+        )
+        file_timeout = timeout_s * 1.5 if is_imageish else timeout_s
+
+        ui.progress(f"↓ [{idx}/{len(candidates)}] msg {mid}  {label}")
 
         progress = Progress(
             SpinnerColumn(),
@@ -220,11 +268,11 @@ async def download_media_from_messages(
             with progress:
                 path = await asyncio.wait_for(
                     client.download_media(raw, file=output_dir, progress_callback=_cb),
-                    timeout=timeout_s,
+                    timeout=file_timeout,
                 )
         except asyncio.TimeoutError:
             console.print(
-                f"[red]✖ Timeout {int(timeout_s)}s su msg {mid} ({label}) — salto[/red]"
+                f"[red]✖ Timeout {int(file_timeout)}s su msg {mid} ({label}) — salto[/red]"
             )
             skipped.append({"message_id": mid, "reason": "timeout", "label": label})
             continue
@@ -234,7 +282,7 @@ async def download_media_from_messages(
             try:
                 path = await asyncio.wait_for(
                     client.download_media(raw, file=output_dir),
-                    timeout=timeout_s,
+                    timeout=file_timeout,
                 )
             except Exception as e2:
                 console.print(f"[red] Download failed msg {mid}: {e2}[/red]")
@@ -262,7 +310,7 @@ async def download_media_from_messages(
             entry["exif_analysis"] = extract_exif(path)
             gps = (entry["exif_analysis"] or {}).get("maps_url")
             if gps:
-                console.print(f"[cyan] GPS found in {path}: {gps}[/cyan]")
+                ui.progress(f"GPS found in {path}: {gps}")
 
         results.append(entry)
         console.print(f"[green]✔ Saved media → {path}[/green]")
@@ -294,6 +342,7 @@ def display_media(target: str, results: list[dict], preview: int = 30):
         if isinstance((r.get("exif_analysis") or {}).get("exif"), dict)
     )
 
+    ui.report_begin("MEDIA", subtitle=str(target))
     console.print(
         Panel(
             f"[bold cyan]Media Report: {target}[/bold cyan]\n"
@@ -343,3 +392,4 @@ def display_media(target: str, results: list[dict], preview: int = 30):
             f"[dim]… altri {len(results) - preview} file non mostrati "
             f"(aumenta --preview o salva JSON per la lista completa).[/dim]"
         )
+    ui.report_end()

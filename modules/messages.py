@@ -11,6 +11,7 @@ from telethon import TelegramClient
 from telethon.errors import FloodWaitError
 
 from client import resolve_entity
+import ui
 
 console = Console()
 
@@ -56,6 +57,7 @@ def display_messages(target: str, messages: list[dict], preview: int = 30):
     pinned = sum(1 for m in messages if m.get("pinned"))
     total_views = sum(int(m.get("views") or 0) for m in messages)
 
+    ui.report_begin("MESSAGES", subtitle=str(target))
     console.print(
         Panel(
             f"[bold cyan]Messages Report: {target}[/bold cyan]\n"
@@ -113,6 +115,7 @@ def display_messages(target: str, messages: list[dict], preview: int = 30):
             f"[dim]… altri {len(messages) - preview} messaggi non mostrati "
             f"(aumenta --preview o salva JSON per la lista completa).[/dim]"
         )
+    ui.report_end()
 
 
 async def scrape_messages(
@@ -186,5 +189,5 @@ async def scrape_messages(
             console.print(f"[yellow] Rate limited. Waiting {e.seconds}s...[/yellow]")
             await asyncio.sleep(e.seconds)
 
-    console.print(f"[green] Collected {len(messages)} messages from {target}[/green]")
+    ui.progress(f"Collected {len(messages)} messages from {target}")
     return messages

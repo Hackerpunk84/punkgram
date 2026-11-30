@@ -35,6 +35,8 @@ from telethon.tl.types import (
 
 from client import resolve_entity
 
+import ui
+
 console = Console()
 
 TME_RE = re.compile(
@@ -211,7 +213,7 @@ async def _try_linked_members(
         else str(linked_entity.id)
     )
     try:
-        console.print(f"[cyan] Linked discussion looks enumerable → scraping {target}...[/cyan]")
+        ui.progress(f"Linked discussion enumerable → scraping {target}…")
         members = await scrape_members(client, target, max_members=max_members)
         meta["members"] = members
     except Exception as e:
@@ -342,7 +344,7 @@ async def gather_channel_intel(
         report["notes"].append("No linked discussion group on this channel.")
 
     # Message harvest
-    console.print(f"[cyan] Scanning last {message_limit} posts for pivots / signatures...[/cyan]")
+    ui.progress(f"Scanning last {message_limit} posts for pivots / signatures…")
     report["message_intel"] = await _harvest_message_intel(
         client, entity, limit=message_limit
     )
@@ -382,6 +384,10 @@ def display_channel_intel(report: dict):
     """Rich terminal report for advanced channel intel."""
     ch = report.get("channel") or {}
     restr = report.get("restrictions") or {}
+    ui.report_begin(
+        "CHANNEL-INTEL",
+        subtitle=str(ch.get("title") or report.get("queried_target") or ""),
+    )
     console.print(
         Panel(
             f"[bold cyan]Channel Intel (advanced): {ch.get('title') or report.get('queried_target')}[/bold cyan]\n"
@@ -488,3 +494,4 @@ def display_channel_intel(report: dict):
                 kind,
             )
         console.print(rt)
+    ui.report_end()

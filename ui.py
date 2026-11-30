@@ -5,6 +5,7 @@ from __future__ import annotations
 import click
 from rich.console import Console
 from rich.panel import Panel
+from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 from rich import box
@@ -16,12 +17,16 @@ console = Console()
 # Interactive guide color (violet / magenta) — y/n, defaults, choose option, empty hints
 GUIDE_FG = "bright_magenta"
 
+# Visual layers: progress (dim) vs REPORT (green rules) vs prompts
+_PROGRESS_STYLE = "dim cyan"
+_REPORT_STYLE = "green"
+
 # --- Identity ---------------------------------------------------------------
 TOOL_NAME = "PunkGram"
 TOOL_SLUG = "punkgram"
 TOOL_TAGLINE = "HackerPunk Telegram OSINT Toolkit"
-TOOL_VERSION = "0.3.0-test"
-TOOL_STAGE = "cybercrime hunt + channel fingerprints"
+TOOL_VERSION = "0.4.0-test"
+TOOL_STAGE = "chain · watchlist hunt · structural OSINT"
 AUTHOR = "@hackerpunk — PhD Curzi Fernando L."
 LAB = "HackerPunk Lab"
 BLOG_URL = "https://hackerpunk.it"
@@ -102,7 +107,7 @@ def banner():
                 ("Punk", "bold bright_magenta"),
                 ("Gram", "bold cyan"),
             ),
-            subtitle="[dim]profile · members · messages · media · intel · people · cybercrime · track[/dim]",
+            subtitle="[dim]lookup · intel · chain · watchlist · cybercrime · track[/dim]",
             subtitle_align="left",
         )
     )
@@ -113,6 +118,11 @@ def section(title: str, subtitle: str | None = None):
     if subtitle:
         text += f"\n[dim]{subtitle}[/dim]"
     console.print(Panel(text, border_style="blue", box=box.ROUNDED))
+
+
+def blank(n: int = 1) -> None:
+    for _ in range(max(0, n)):
+        console.print()
 
 
 def tip(msg: str):
@@ -131,12 +141,48 @@ def err(msg: str):
     console.print(f"[red]✖  {msg}[/red]")
 
 
+def progress(msg: str) -> None:
+    """Loading / live-scan noise — kept visually quieter than final reports."""
+    console.print(f"[{_PROGRESS_STYLE}]··· {msg}[/{_PROGRESS_STYLE}]")
+
+
 def step(n: int, total: int, label: str):
-    console.print(f"[cyan][{n}/{total}][/cyan] {label}")
+    """Progress step during a run (not a report)."""
+    progress(f"[{n}/{total}] {label}")
+
+
+def rule(title: str | None = None, *, style: str = "dim") -> None:
+    if title:
+        console.print(Rule(title, style=style))
+    else:
+        console.print(Rule(style=style))
+
+
+def report_begin(title: str, subtitle: str | None = None) -> None:
+    """Hard visual break between loading logs and the final report block."""
+    blank(1)
+    console.print(
+        Rule(
+            Text.assemble(
+                (" REPORT ", "bold white on dark_green"),
+                (" ", ""),
+                (title, "bold green"),
+            ),
+            style=_REPORT_STYLE,
+        )
+    )
+    if subtitle:
+        console.print(f"[dim]{subtitle}[/dim]")
+
+
+def report_end() -> None:
+    """Close the report block so the next prompt/save stands apart."""
+    console.print(Rule(style=_REPORT_STYLE))
+    blank(1)
 
 
 def show_main_menu():
-    """Categorized menu — full descriptions, tight spacing (one page)."""
+    """Workflow-oriented menu — structural OSINT pipelines highlighted."""
     table = Table(
         box=box.ROUNDED,
         show_header=True,
@@ -162,35 +208,50 @@ def show_main_menu():
     def gap() -> None:
         table.add_row("", "", "[dim]········································[/dim]")
 
+    def row(num: str, name: str, desc_key: str, *, hot: bool = False) -> None:
+        """hot=True → pipeline entries (CHAIN/WATCHLIST) stand out."""
+        if hot:
+            table.add_row(
+                f"[bold bright_green]{num}[/bold bright_green]",
+                f"[bold bright_green]{name}[/bold bright_green]",
+                f"[bright_green]★[/bright_green] {i18n.t(desc_key)}",
+            )
+        else:
+            table.add_row(num, name, i18n.t(desc_key))
+
     cat("cat_lookup", "cat_lookup_tip")
-    table.add_row("1", "PROFILE", i18n.t("menu_1"))
-    table.add_row("2", "MEMBERS", i18n.t("menu_2"))
-    table.add_row("3", "MESSAGES", i18n.t("menu_3"))
-    table.add_row("4", "MEDIA", i18n.t("menu_4"))
+    row("1", "PROFILE", "menu_1")
+    row("2", "MEMBERS", "menu_2")
+    row("3", "MESSAGES", "menu_3")
+    row("4", "MEDIA", "menu_4")
     gap()
     cat("cat_intel", "cat_intel_tip")
-    table.add_row("5", "CHANNEL-INTEL", i18n.t("menu_5"))
-    table.add_row("6", "PEOPLE-HUNT", i18n.t("menu_6"))
+    row("5", "CHANNEL-INTEL", "menu_5")
+    row("6", "PEOPLE-HUNT", "menu_6")
     gap()
-    cat("cat_discovery", "cat_discovery_tip")
-    table.add_row("7", "CYBERCRIME", i18n.t("menu_7"))
-    table.add_row("8", "TRACK", i18n.t("menu_8"))
+    cat("cat_pipeline", "cat_pipeline_tip")
+    row("7", "CYBERCRIME", "menu_7")
+    row("8", "CHAIN", "menu_8", hot=True)
+    row("9", "WATCHLIST", "menu_9", hot=True)
+    row("10", "TRACK", "menu_10")
     gap()
     cat("cat_system", "cat_system_tip")
-    table.add_row("9", "TEST", i18n.t("menu_9"))
-    table.add_row("10", "CREDITS", i18n.t("menu_10"))
-    table.add_row("11", "CONFIG", i18n.t("menu_11"))
-    table.add_row("12", "LANGUAGE", i18n.t("menu_12"))
-    table.add_row("0", "EXIT", i18n.t("menu_0"))
+    row("11", "TEST", "menu_11")
+    row("12", "CONFIG", "menu_12")
+    row("13", "LANGUAGE", "menu_13")
+    row("14", "CREDITS", "menu_14")
+    row("0", "EXIT", "menu_0")
     console.print(table)
 
     console.print(
         Panel(
-            f"[bold]{i18n.t('howto_title')}:[/bold] @user | t.me/name | t.me/+INVITE | 'title'\n"
+            f"[bold bright_green]{i18n.t('ui_default')}[/bold bright_green]\n"
+            f"[bold]{i18n.t('howto_title')}:[/bold] @user | t.me/name | t.me/+INVITE | 'title' | user_id\n"
             f"[bold]{i18n.t('examples')}:[/bold]\n"
-            f"  [green]•[/green] {i18n.t('workflow_known')}\n"
-            f"  [green]•[/green] {i18n.t('workflow_hidden')}\n"
-            f"  [green]•[/green] {i18n.t('workflow_hunt')}\n"
+            f"  [green]1.[/green] {i18n.t('workflow_known')}\n"
+            f"  [green]2.[/green] {i18n.t('workflow_hidden')}\n"
+            f"  [green]3.[/green] {i18n.t('workflow_hunt')}\n"
+            f"  [green]4.[/green] {i18n.t('workflow_watch')}\n"
             f"  [yellow]•[/yellow] {i18n.t('hint_members')}\n"
             f"  [yellow]•[/yellow] {i18n.t('hint_track')}\n"
             f"[dim]{i18n.t('hint_quotes')}[/dim]",
@@ -427,7 +488,8 @@ def configure_language_wizard() -> str:
 def maybe_save_json(data, default_out: str, output=None, force_save=False, no_save=False) -> bool:
     import utils
 
-    section(i18n.t("save_report"), i18n.t("path_proposed", path=default_out))
+    rule(f"[dim]{i18n.t('save_report')}[/dim]", style="dim")
+    tip(i18n.t("path_proposed", path=default_out))
     if no_save:
         tip(i18n.t("json_nosave"))
         return False
@@ -436,14 +498,17 @@ def maybe_save_json(data, default_out: str, output=None, force_save=False, no_sa
     if force_save or output:
         utils.save_json(data, path)
         ok(i18n.t("json_saved", path=path))
+        blank(1)
         return True
 
     if prompt_yes_no(i18n.t("save_json", path=path), default=False):
         utils.save_json(data, path)
         ok(i18n.t("json_saved", path=path))
+        blank(1)
         return True
 
     tip(i18n.t("json_skipped"))
+    blank(1)
     return False
 
 

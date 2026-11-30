@@ -354,7 +354,7 @@ async def start_client(client: TelegramClient) -> TelegramClient:
                 sync_run_session_to_canonical()
             info = get_run_session_info()
             console.print(
-                f"[green]Client connected[/green] "
+                f"[dim]Client connected[/dim] "
                 f"[dim](run={info.get('run_id')})[/dim]"
             )
             return client
@@ -411,6 +411,15 @@ def normalize_target(target: str) -> list[str]:
         u = raw.lstrip("@")
         add(u)
         add(f"@{u}")
+
+    # Numeric user/channel id (plain or -100… channel peer)
+    if re.fullmatch(r"-?\d{5,}", raw):
+        add(raw)
+        # Also keep absolute for channel form variants Telethon accepts
+        try:
+            add(str(int(raw)))
+        except ValueError:
+            pass
 
     # Title with junk like NoName057(16) → also try stripped username-ish form
     # (skip for URLs — already handled above)
@@ -496,11 +505,14 @@ async def resolve_invite(client: TelegramClient, invite_hash: str, *, join: bool
     raise ValueError("Joined invite but could not extract chat entity")
 
 
-async def resolve_entity(client: TelegramClient, target: str, *, join_invite: bool = False):
+async def resolve_entity(client: TelegramClient, target: str | int, *, join_invite: bool = False):
     """
     Resolve a Telegram entity from @username, t.me link, private invite (+hash),
     numeric id, or dialog title (if the account already joined / can see it).
     """
+    if isinstance(target, int):
+        return await client.get_entity(target)
+    target = str(target)
     invite_hash = _extract_invite_hash(target)
     if invite_hash:
         return await resolve_invite(client, invite_hash, join=join_invite)
@@ -510,8 +522,10 @@ async def resolve_entity(client: TelegramClient, target: str, *, join_invite: bo
 
     for cand in candidates:
         try:
-            entity = await client.get_entity(cand)
-            if cand != target:
+            # Prefer int for pure numeric ids (user/channel peer)
+            key = int(cand) if isinstance(cand, str) and re.fullmatch(r"-?\d{5,}", cand) else cand
+            entity = await client.get_entity(key)
+            if str(cand) != str(target):
                 console.print(
                     f"[dim] Resolved '{target}' → {cand} "
                     f"({type(entity).__name__})[/dim]"
