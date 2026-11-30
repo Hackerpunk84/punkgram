@@ -112,19 +112,21 @@ def display_members(target: str, members: list[dict], preview: int = 50):
         )
     )
 
+    import i18n
+
     # --- Staff table (always, even if empty with a note) ---
     staff_table = Table(
-        title=" Group administrators / creator",
+        title=f" {i18n.t('tbl_staff')}",
         box=box.ROUNDED,
         show_lines=False,
     )
     staff_table.add_column("#", style="dim", width=4, justify="right")
-    staff_table.add_column("Role", style="magenta", width=10)
-    staff_table.add_column("ID", style="cyan")
-    staff_table.add_column("Username", style="green")
-    staff_table.add_column("Name", style="white")
-    staff_table.add_column("Title", style="yellow")
-    staff_table.add_column("Bot", justify="center")
+    staff_table.add_column(i18n.t("th_role"), style="magenta", width=10)
+    staff_table.add_column(i18n.t("th_id"), style="cyan")
+    staff_table.add_column(i18n.t("th_username"), style="green")
+    staff_table.add_column(i18n.t("th_name"), style="white")
+    staff_table.add_column(i18n.t("th_title"), style="yellow")
+    staff_table.add_column(i18n.t("th_bot"), justify="center")
 
     if not staff:
         console.print(
@@ -157,16 +159,16 @@ def display_members(target: str, members: list[dict], preview: int = 50):
     # --- Regular members preview ---
     show = regular[:preview]
     table = Table(
-        title=f" Members (showing {min(preview, len(regular))} of {len(regular)} non-admin)",
+        title=f" {i18n.t('tbl_members')} ({min(preview, len(regular))}/{len(regular)})",
         box=box.ROUNDED,
         show_lines=False,
     )
     table.add_column("#", style="dim", width=5, justify="right")
-    table.add_column("ID", style="cyan")
-    table.add_column("Username", style="green")
-    table.add_column("Name", style="white")
-    table.add_column("Role", style="magenta")
-    table.add_column("Bot", justify="center")
+    table.add_column(i18n.t("th_id"), style="cyan")
+    table.add_column(i18n.t("th_username"), style="green")
+    table.add_column(i18n.t("th_name"), style="white")
+    table.add_column(i18n.t("th_role"), style="magenta")
+    table.add_column(i18n.t("th_bot"), justify="center")
 
     for i, m in enumerate(show, 1):
         uname = f"@{m['username']}" if m.get("username") else "-"

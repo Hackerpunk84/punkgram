@@ -70,18 +70,20 @@ def display_messages(target: str, messages: list[dict], preview: int = 30):
         )
     )
 
+    import i18n
+
     table = Table(
-        title=f" Messages (showing {min(preview, len(messages))} of {len(messages)})",
+        title=f" {i18n.t('tbl_messages')} ({min(preview, len(messages))}/{len(messages)})",
         box=box.ROUNDED,
         show_lines=False,
     )
     table.add_column("#", style="dim", width=4, justify="right")
-    table.add_column("ID", style="cyan", width=8)
-    table.add_column("Date", style="dim", width=20)
-    table.add_column("Sender", style="green", width=16)
-    table.add_column("Views", justify="right", width=6)
-    table.add_column("Flags", width=10)
-    table.add_column("Text", style="white")
+    table.add_column(i18n.t("th_id"), style="cyan", width=8)
+    table.add_column(i18n.t("th_date"), style="dim", width=20)
+    table.add_column(i18n.t("th_sender"), style="green", width=16)
+    table.add_column(i18n.t("th_views"), justify="right", width=6)
+    table.add_column(i18n.t("th_flags"), width=10)
+    table.add_column(i18n.t("th_text"), style="white")
 
     for i, m in enumerate(messages[:preview], 1):
         sender = (

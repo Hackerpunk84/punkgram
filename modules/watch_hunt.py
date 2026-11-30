@@ -997,9 +997,11 @@ def display_watch_hunt(report: dict) -> None:
         )
     )
 
+    import i18n
+
     if report.get("auto_watched"):
         console.print(
-            "[green]Auto-watch da -t User:[/green] "
+            f"[green]{i18n.t('watch_auto_label')}[/green] "
             + ", ".join(
                 f"@{a.get('username') or a.get('user_id')}"
                 for a in report["auto_watched"]
@@ -1007,27 +1009,27 @@ def display_watch_hunt(report: dict) -> None:
         )
 
     # Coverage: who was hunted
-    wt = Table(title="Watched coverage", box=box.ROUNDED)
-    wt.add_column("User", style="cyan")
-    wt.add_column("Status")
+    wt = Table(title=i18n.t("tbl_watched_coverage"), box=box.ROUNDED)
+    wt.add_column(i18n.t("th_user"), style="cyan")
+    wt.add_column(i18n.t("th_status"))
     hit_uids = {h.get("user_id") for h in (report.get("hits") or []) if h.get("user_id")}
     for w in report.get("watched") or []:
         uid = w.get("user_id")
         label = f"@{w['username']}" if w.get("username") else str(uid)
         if uid in hit_uids:
-            wt.add_row(f"{label} ({uid})", "[green]HIT[/green]")
+            wt.add_row(f"{label} ({uid})", f"[green]{i18n.t('status_hit')}[/green]")
         else:
-            wt.add_row(f"{label} ({uid})", "[yellow]no hit[/yellow]")
+            wt.add_row(f"{label} ({uid})", f"[yellow]{i18n.t('status_no_hit')}[/yellow]")
     if report.get("watched"):
         console.print(wt)
 
     hits = report.get("hits") or []
     if hits:
-        t = Table(title="Sightings / reappearances", box=box.ROUNDED)
-        t.add_column("User", style="cyan")
-        t.add_column("Channel", style="green")
-        t.add_column("Method", style="magenta")
-        t.add_column("Role/note", style="dim")
+        t = Table(title=i18n.t("tbl_sightings"), box=box.ROUNDED)
+        t.add_column(i18n.t("th_user"), style="cyan")
+        t.add_column(i18n.t("th_channel"), style="green")
+        t.add_column(i18n.t("th_method"), style="magenta")
+        t.add_column(i18n.t("th_role_note"), style="dim")
         for h in hits[:60]:
             user = (
                 f"@{h['username']}"
@@ -1044,19 +1046,16 @@ def display_watch_hunt(report: dict) -> None:
             )
         console.print(t)
     else:
-        console.print(
-            "[yellow]Nessun hit — verifica che il user sia in watchlist "
-            "(watchlist add -t @user) e riprova con --pack / -t @megagroup[/yellow]"
-        )
+        console.print(f"[yellow]{i18n.t('watch_no_hits')}[/yellow]")
 
     scanned = report.get("scanned") or []
     if scanned:
-        st = Table(title="Soft targets scanned", box=box.ROUNDED)
-        st.add_column("Ref", style="green")
-        st.add_column("Soft", justify="right")
-        st.add_column("View?", style="dim")
-        st.add_column("MsgHits", justify="right")
-        st.add_column("Err", style="yellow")
+        st = Table(title=i18n.t("tbl_soft_scanned"), box=box.ROUNDED)
+        st.add_column(i18n.t("th_ref"), style="green")
+        st.add_column(i18n.t("th_soft"), justify="right")
+        st.add_column(i18n.t("th_view"), style="dim")
+        st.add_column(i18n.t("th_msghits"), justify="right")
+        st.add_column(i18n.t("th_err"), style="yellow")
         for s in scanned[:40]:
             st.add_row(
                 str(s.get("ref") or s.get("id") or "-")[:28],

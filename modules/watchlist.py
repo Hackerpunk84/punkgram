@@ -234,18 +234,19 @@ async def find_reappearances() -> list[dict]:
 
 
 def display_watchlist(rows: list[dict]) -> None:
+    import i18n
     import ui
 
-    ui.report_begin("WATCHLIST", subtitle=f"{len(rows)} users")
+    ui.report_begin(i18n.t("tbl_watchlist"), subtitle=f"{len(rows)} users")
     t = Table(box=box.ROUNDED)
-    t.add_column("ID", style="cyan")
-    t.add_column("Username", style="green")
-    t.add_column("Name")
-    t.add_column("Role", style="magenta")
-    t.add_column("Conf")
-    t.add_column("Labels", style="dim")
-    t.add_column("Channels", style="dim")
-    t.add_column("Last", style="dim")
+    t.add_column(i18n.t("th_id"), style="cyan")
+    t.add_column(i18n.t("th_username"), style="green")
+    t.add_column(i18n.t("th_name"))
+    t.add_column(i18n.t("th_role"), style="magenta")
+    t.add_column(i18n.t("th_conf"))
+    t.add_column(i18n.t("th_labels"), style="dim")
+    t.add_column(i18n.t("th_channels"), style="dim")
+    t.add_column(i18n.t("th_last"), style="dim")
     for r in rows[:80]:
         name = f"{r.get('first_name') or ''} {r.get('last_name') or ''}".strip() or "-"
         t.add_row(

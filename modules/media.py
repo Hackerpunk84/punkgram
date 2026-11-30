@@ -353,16 +353,18 @@ def display_media(target: str, results: list[dict], preview: int = 30):
         )
     )
 
+    import i18n
+
     table = Table(
-        title=f" Media (showing {min(preview, len(results))} of {len(results)})",
+        title=f" {i18n.t('tbl_media')} ({min(preview, len(results))}/{len(results)})",
         box=box.ROUNDED,
         show_lines=False,
     )
     table.add_column("#", style="dim", width=4, justify="right")
-    table.add_column("Msg ID", style="cyan", width=8)
-    table.add_column("Date", style="dim", width=20)
-    table.add_column("Path", style="green")
-    table.add_column("EXIF / GPS", style="white")
+    table.add_column(i18n.t("th_msg_id"), style="cyan", width=8)
+    table.add_column(i18n.t("th_date"), style="dim", width=20)
+    table.add_column(i18n.t("th_path"), style="green")
+    table.add_column(i18n.t("th_exif"), style="white")
 
     for i, r in enumerate(results[:preview], 1):
         exif = r.get("exif_analysis") or {}

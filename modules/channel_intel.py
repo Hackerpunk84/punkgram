@@ -410,9 +410,11 @@ def display_channel_intel(report: dict):
     # Linked discussion
     linked = report.get("linked_discussion")
     if linked:
-        lt = Table(title="Linked discussion", box=box.ROUNDED)
-        lt.add_column("Field", style="cyan")
-        lt.add_column("Value")
+        import i18n
+
+        lt = Table(title=i18n.t("tbl_linked"), box=box.ROUNDED)
+        lt.add_column(i18n.t("th_field"), style="cyan")
+        lt.add_column(i18n.t("th_value"))
         for k in ("id", "title", "username", "megagroup", "broadcast", "members_error"):
             if linked.get(k) is not None:
                 lt.add_row(k, str(linked.get(k)))
@@ -420,11 +422,11 @@ def display_channel_intel(report: dict):
         console.print(lt)
         members = linked.get("members") or []
         if members:
-            mt = Table(title="Members from linked discussion (preview)", box=box.ROUNDED)
-            mt.add_column("Role", style="magenta")
-            mt.add_column("ID", style="cyan")
-            mt.add_column("Username", style="green")
-            mt.add_column("Name")
+            mt = Table(title=i18n.t("tbl_linked_members"), box=box.ROUNDED)
+            mt.add_column(i18n.t("th_role"), style="magenta")
+            mt.add_column(i18n.t("th_id"), style="cyan")
+            mt.add_column(i18n.t("th_username"), style="green")
+            mt.add_column(i18n.t("th_name"))
             for m in members[:30]:
                 name = f"{m.get('first_name','')} {m.get('last_name','')}".strip() or "-"
                 uname = f"@{m['username']}" if m.get("username") else "-"
@@ -434,10 +436,10 @@ def display_channel_intel(report: dict):
     # Pivots
     pivots = report.get("resolved_pivots") or report.get("about_pivots") or []
     if pivots:
-        pt = Table(title="Pivots (about + posts)", box=box.ROUNDED)
-        pt.add_column("Kind", style="magenta")
-        pt.add_column("Value", style="green")
-        pt.add_column("Resolved")
+        pt = Table(title=i18n.t("tbl_pivots"), box=box.ROUNDED)
+        pt.add_column(i18n.t("th_kind"), style="magenta")
+        pt.add_column(i18n.t("th_value"), style="green")
+        pt.add_column(i18n.t("th_resolved"))
         for p in pivots[:40]:
             resolved = p.get("resolved")
             if resolved:
@@ -460,11 +462,11 @@ def display_channel_intel(report: dict):
 
     samples = mi.get("sample_posts") or []
     if samples:
-        st = Table(title="Recent posts sample", box=box.ROUNDED)
-        st.add_column("ID", style="cyan", width=8)
-        st.add_column("Date", width=20)
-        st.add_column("Views", justify="right", width=6)
-        st.add_column("Text")
+        st = Table(title=i18n.t("tbl_posts_sample"), box=box.ROUNDED)
+        st.add_column(i18n.t("th_id"), style="cyan", width=8)
+        st.add_column(i18n.t("th_date"), width=20)
+        st.add_column(i18n.t("th_views"), justify="right", width=6)
+        st.add_column(i18n.t("th_text"))
         for s in samples:
             st.add_row(
                 str(s.get("message_id")),
@@ -476,11 +478,11 @@ def display_channel_intel(report: dict):
 
     related = report.get("related_dialogs") or []
     if related:
-        rt = Table(title="Related dialogs already in this session", box=box.ROUNDED)
-        rt.add_column("ID", style="cyan")
-        rt.add_column("Title")
-        rt.add_column("Username", style="green")
-        rt.add_column("Type")
+        rt = Table(title=i18n.t("tbl_related_dialogs"), box=box.ROUNDED)
+        rt.add_column(i18n.t("th_id"), style="cyan")
+        rt.add_column(i18n.t("th_title"))
+        rt.add_column(i18n.t("th_username"), style="green")
+        rt.add_column(i18n.t("th_type"))
         for r in related[:20]:
             kind = (
                 "megagroup"

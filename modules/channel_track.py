@@ -702,12 +702,14 @@ def display_fingerprint(fp: dict):
 
 def display_track_list(rows: list[dict]):
     ui.report_begin("TRACK · LIST")
-    t = Table(title=f"Channel fingerprints ({len(rows)})", box=box.ROUNDED)
-    t.add_column("ID", style="cyan")
-    t.add_column("Username", style="green")
-    t.add_column("Title")
-    t.add_column("Labels", style="magenta")
-    t.add_column("Last seen", style="dim")
+    import i18n
+
+    t = Table(title=i18n.t("tbl_fingerprints", n=len(rows)), box=box.ROUNDED)
+    t.add_column(i18n.t("th_id"), style="cyan")
+    t.add_column(i18n.t("th_username"), style="green")
+    t.add_column(i18n.t("th_title"))
+    t.add_column(i18n.t("th_labels"), style="magenta")
+    t.add_column(i18n.t("th_last"), style="dim")
     for r in rows[:80]:
         t.add_row(
             str(r.get("channel_id")),
@@ -743,15 +745,17 @@ def display_resolve(result: dict):
         console.print(f"  {mark} {a.get('method')}  {a.get('error') or ''}")
     cands = result.get("candidates") or []
     if cands:
+        import i18n
+
         ct = Table(
-            title="Candidates (solo overlap titolo — noise scartato)",
+            title=i18n.t("tbl_candidates"),
             box=box.ROUNDED,
         )
-        ct.add_column("Score", justify="right")
-        ct.add_column("ID", style="cyan")
-        ct.add_column("Username", style="green")
-        ct.add_column("Title")
-        ct.add_column("Via", style="dim")
+        ct.add_column(i18n.t("th_score"), justify="right")
+        ct.add_column(i18n.t("th_id"), style="cyan")
+        ct.add_column(i18n.t("th_username"), style="green")
+        ct.add_column(i18n.t("th_title"))
+        ct.add_column(i18n.t("th_via"), style="dim")
         for c in cands[:15]:
             ct.add_row(
                 str(c.get("score")),

@@ -272,11 +272,13 @@ def list_packs_by_category() -> dict[str, dict[str, list[str]]]:
 
 def print_packs_catalog() -> None:
     """Pretty-print packs grouped by category (menu / CLI help)."""
-    table = Table(title="Cybercrime keyword packs", box=box.ROUNDED, expand=True)
-    table.add_column("Category", style="bold magenta", no_wrap=True)
-    table.add_column("Pack", style="bold cyan", no_wrap=True)
+    import i18n
+
+    table = Table(title=i18n.t("tbl_cyber_packs"), box=box.ROUNDED, expand=True)
+    table.add_column(i18n.t("th_category"), style="bold magenta", no_wrap=True)
+    table.add_column(i18n.t("th_pack"), style="bold cyan", no_wrap=True)
     table.add_column("#", justify="right", style="dim", width=4)
-    table.add_column("Sample keywords", style="white")
+    table.add_column(i18n.t("th_sample_kw"), style="white")
     for cat, packs in list_packs_by_category().items():
         first = True
         for name, kws in packs.items():
@@ -1057,16 +1059,18 @@ def display_cybercrime(report: dict):
     for n in report.get("notes") or []:
         console.print(f"[yellow]• {n}[/yellow]")
 
-    t = Table(title="Channels / groups found", box=box.ROUNDED)
+    import i18n
+
+    t = Table(title=i18n.t("tbl_cyber_channels"), box=box.ROUNDED)
     t.add_column("#", style="dim", width=4, justify="right")
-    t.add_column("ID", style="cyan")
-    t.add_column("Username", style="green")
-    t.add_column("Title")
-    t.add_column("Type", style="magenta")
-    t.add_column("Mega", justify="center", style="bold")
-    t.add_column("Packs", style="dim")
-    t.add_column("APIs", style="dim")
-    t.add_column("Hits", justify="right")
+    t.add_column(i18n.t("th_id"), style="cyan")
+    t.add_column(i18n.t("th_username"), style="green")
+    t.add_column(i18n.t("th_title"))
+    t.add_column(i18n.t("th_type"), style="magenta")
+    t.add_column(i18n.t("th_mega"), justify="center", style="bold")
+    t.add_column(i18n.t("th_packs"), style="dim")
+    t.add_column(i18n.t("th_apis"), style="dim")
+    t.add_column(i18n.t("th_hits"), justify="right")
 
     for i, ch in enumerate((report.get("channels") or [])[:60], 1):
         kind = (

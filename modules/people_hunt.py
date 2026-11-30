@@ -1421,10 +1421,12 @@ def display_people_hunt(report: dict):
         )
     )
 
+    import i18n
+
     # API status matrix
-    st = Table(title="API status", box=box.ROUNDED)
-    st.add_column("Path", style="cyan")
-    st.add_column("Esito")
+    st = Table(title=i18n.t("tbl_api_status"), box=box.ROUNDED)
+    st.add_column(i18n.t("th_path"), style="cyan")
+    st.add_column(i18n.t("th_result"))
     for k, v in (report.get("api_status") or {}).items():
         st.add_row(k, str(v))
     console.print(st)
@@ -1484,15 +1486,15 @@ def display_people_hunt(report: dict):
         ui.report_end()
         return
 
-    table = Table(title=f"Identità aggregate ({len(people)})", box=box.ROUNDED)
+    table = Table(title=i18n.t("tbl_people", n=len(people)), box=box.ROUNDED)
     table.add_column("#", style="dim", width=4, justify="right")
-    table.add_column("Role", style="magenta", width=10)
-    table.add_column("In", style="green", width=5)
-    table.add_column("ID", style="cyan")
-    table.add_column("Username", style="green")
-    table.add_column("Name")
-    table.add_column("Sources", style="dim")
-    table.add_column("About", style="white")
+    table.add_column(i18n.t("th_role"), style="magenta", width=10)
+    table.add_column(i18n.t("th_in"), style="green", width=5)
+    table.add_column(i18n.t("th_id"), style="cyan")
+    table.add_column(i18n.t("th_username"), style="green")
+    table.add_column(i18n.t("th_name"))
+    table.add_column(i18n.t("th_sources"), style="dim")
+    table.add_column(i18n.t("th_about"), style="white")
 
     for i, m in enumerate(people[:60], 1):
         uname = f"@{m['username']}" if m.get("username") else "-"
