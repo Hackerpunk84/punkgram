@@ -31,6 +31,11 @@ AUTHOR = "@hackerpunk — PhD Curzi Fernando L."
 LAB = "HackerPunk Lab"
 BLOG_URL = "https://hackerpunk.it"
 GITHUB_URL = "https://github.com/Hackerpunk84/punkgram"
+PAYPAL_EMAIL = "Mariaripaltatummillo@gmail.com"
+DONATE_URL = (
+    "https://www.paypal.com/donate/"
+    "?business=Mariaripaltatummillo%40gmail.com&currency_code=EUR"
+)
 
 NAME_CANDIDATES = [
     ("PunkGram", "current — HackerPunk + Telegram brand"),
@@ -95,6 +100,7 @@ def banner():
     meta.add_row("Lab", LAB)
     meta.add_row("Blog", BLOG_URL)
     meta.add_row("GitHub", GITHUB_URL)
+    meta.add_row("Donate", DONATE_URL)
     meta.add_row("Lang", i18n.get_lang().upper())
     meta.add_row("Mode", i18n.t("mode_lab"))
 

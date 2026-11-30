@@ -314,4 +314,9 @@ Blog: [https://hackerpunk.it](https://hackerpunk.it)
 GitHub: [https://github.com/Hackerpunk84/punkgram](https://github.com/Hackerpunk84/punkgram)  
 Contact: `hackerpunk2020@gmail.com`
 
+### Donate
+
+Supporta lo sviluppo via **PayPal**:  
+[Donate](https://www.paypal.com/donate/?business=Mariaripaltatummillo%40gmail.com&currency_code=EUR) · `Mariaripaltatummillo@gmail.com`
+
 Metodologia di riferimento: toolkit OSINT Telegram (Hackers-Arise).

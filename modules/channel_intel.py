@@ -382,6 +382,8 @@ async def gather_channel_intel(
 
 def display_channel_intel(report: dict):
     """Rich terminal report for advanced channel intel."""
+    import i18n
+
     ch = report.get("channel") or {}
     restr = report.get("restrictions") or {}
     ui.report_begin(
@@ -410,8 +412,6 @@ def display_channel_intel(report: dict):
     # Linked discussion
     linked = report.get("linked_discussion")
     if linked:
-        import i18n
-
         lt = Table(title=i18n.t("tbl_linked"), box=box.ROUNDED)
         lt.add_column(i18n.t("th_field"), style="cyan")
         lt.add_column(i18n.t("th_value"))
