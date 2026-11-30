@@ -20,11 +20,19 @@
 
 ## Video demo
 
-Live run su **`@Team1914_official`** — profile, members, messages, media, channel-intel, track:
+Demo PunkGram in **due parti** (1080p):
 
-[![Demo PunkGram @Team1914_official](docs/video/punkgram-team1914.gif)](docs/video/punkgram-team1914.mp4)
+### Parte 1
+[![PunkGram demo — Parte 1](docs/video/punkgram-demo-parte1.gif)](docs/video/punkgram-demo-parte1.mp4)
 
-📥 [Scarica MP4](docs/video/punkgram-team1914.mp4) · 📖 [Scheda video](docs/VIDEO.md) · 🎙 [Asciinema cast](docs/video/punkgram-team1914.cast)
+📥 [Scarica Parte 1](docs/video/punkgram-demo-parte1.mp4)
+
+### Parte 2
+[![PunkGram demo — Parte 2](docs/video/punkgram-demo-parte2.gif)](docs/video/punkgram-demo-parte2.mp4)
+
+📥 [Scarica Parte 2](docs/video/punkgram-demo-parte2.mp4)
+
+📖 [Scheda video](docs/VIDEO.md)
 
 ---
 

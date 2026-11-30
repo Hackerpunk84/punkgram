@@ -4,16 +4,19 @@
 
 ## Video demo
 
-Registrazione live su `@Team1914_official` (profile → members → messages → media → channel-intel → track):
+Demo in **due parti**:
 
-![Demo live PunkGram](video/punkgram-team1914.gif)
+### Parte 1
+[![PunkGram demo — Parte 1](video/punkgram-demo-parte1.gif)](video/punkgram-demo-parte1.mp4)
 
-- **MP4:** [punkgram-team1914.mp4](video/punkgram-team1914.mp4)
-- **Dettagli / comandi:** [VIDEO.md](VIDEO.md)
+- **MP4:** [punkgram-demo-parte1.mp4](video/punkgram-demo-parte1.mp4)
 
-<video controls width="100%" src="video/punkgram-team1914.mp4">
-  <a href="video/punkgram-team1914.mp4">Scarica il video demo</a>
-</video>
+### Parte 2
+[![PunkGram demo — Parte 2](video/punkgram-demo-parte2.gif)](video/punkgram-demo-parte2.mp4)
+
+- **MP4:** [punkgram-demo-parte2.mp4](video/punkgram-demo-parte2.mp4)
+
+📖 [Scheda video](VIDEO.md)
 
 ---
 
