@@ -348,7 +348,7 @@ Tool pensato per **esercitazioni OSINT autorizzate** e hardening. L’operatore 
 ## Credits
 
 **PunkGram** — HackerPunk Lab  
-Author: **@hackerpunk — PhD Curzi Fernando L.**  
+Author: **@hackerpunk2019 — PhD Curzi Fernando L.**  
 Blog: [https://hackerpunk.it](https://hackerpunk.it)  
 GitHub: [https://github.com/hackerpunk2019/punkgram](https://github.com/hackerpunk2019/punkgram)  
 Contact: `hackerpunk2020@gmail.com`
