@@ -132,6 +132,28 @@ def show_credits():
     click.echo(CREDITS)
 
 
+@cli.command("guides")
+@click.option(
+    "--topic",
+    "-t",
+    default=None,
+    help="overview|known|discover|hidden|monitor|reports|pivot (default: interactive)",
+)
+def guides_cmd(topic):
+    """Playbook: come procedere nelle ricerche OSINT."""
+    from modules.research_guide import PLAYBOOK_ORDER, print_playbook, show_guides_interactive
+
+    ui.banner()
+    if topic:
+        key = topic.strip().lower()
+        if key not in PLAYBOOK_ORDER:
+            ui.err(f"Topic sconosciuto. Usa: {', '.join(PLAYBOOK_ORDER)}")
+            return
+        print_playbook(key)
+    else:
+        show_guides_interactive()
+
+
 @cli.command("config")
 def config_cmd():
     """Interactive wizard to configure the .env file."""
@@ -212,7 +234,7 @@ def menu():
 
         choice = ui.prompt_choice(
             i18n.t("choose_option"),
-            choices=["0", "1", "2", "3", "4", "5", "9"],
+            choices=["0", "1", "2", "3", "4", "5", "6", "9"],
             default="1",
             guide_text=i18n.t("guide_menu"),
         )
@@ -254,6 +276,12 @@ def menu():
                 return
             continue
 
+        if choice == "6":
+            from modules.research_guide import show_guides_interactive
+
+            show_guides_interactive()
+            continue
+
         if choice == "9":
             stay = _system_menu_loop()
             if stay is False:
@@ -264,7 +292,10 @@ def menu():
 
 def _menu_investigate_known():
     """Wizard: known channel/group/user → case folder."""
+    from modules.research_guide import print_playbook
+
     ui.section(i18n.t("inv_known_title"), i18n.t("inv_known_sub"))
+    print_playbook("known")
     target = ui.prompt_target(example="@channel | t.me/+INVITE | 'NoName057(16)'")
     join_invite = ui.ask_join_if_needed(target)
 
@@ -285,8 +316,10 @@ def _menu_investigate_known():
 def _menu_investigate_discovery():
     """Wizard: pack → chain → case."""
     from modules.cybercrime import KEYWORD_PACKS, print_packs_catalog
+    from modules.research_guide import print_playbook
 
     ui.section(i18n.t("inv_disc_title"), i18n.t("inv_disc_sub"))
+    print_playbook("discover")
     print_packs_catalog()
     pack = ui.prompt_str(i18n.t("chain_pack"), default="fraud", show_default=True)
     if pack not in KEYWORD_PACKS and pack != "all":
@@ -310,8 +343,11 @@ def _menu_investigate_discovery():
 
 def _menu_monitor_operators():
     """Plain-language watchlist monitor."""
+    from modules.research_guide import print_playbook
+
     ph = ui.PLACEHOLDERS()
     ui.section("MONITOR", i18n.t("monitor_sub"))
+    print_playbook("monitor")
     ui.tip(ph["watch"])
     action = ui.prompt_str(
         i18n.t("monitor_action"),

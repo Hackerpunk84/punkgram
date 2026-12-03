@@ -235,6 +235,7 @@ def show_main_menu():
     row("4", "MY CASES", "menu_inv_4")
     gap()
     row("5", "ADVANCED", "menu_inv_5")
+    row("6", "GUIDES", "menu_inv_6", hot=True)
     row("9", "SYSTEM", "menu_inv_9")
     row("0", "EXIT", "menu_0")
     console.print(table)
@@ -248,6 +249,7 @@ def show_main_menu():
             f"  [green]2.[/green] {i18n.t('workflow_hidden')}\n"
             f"  [green]3.[/green] {i18n.t('workflow_hunt')}\n"
             f"  [green]4.[/green] {i18n.t('workflow_watch')}\n"
+            f"  [green]5.[/green] {i18n.t('workflow_guides')}\n"
             f"  [yellow]•[/yellow] {i18n.t('hint_members')}\n"
             f"  [yellow]•[/yellow] {i18n.t('hint_track')}\n"
             f"[dim]{i18n.t('hint_quotes')}[/dim]",

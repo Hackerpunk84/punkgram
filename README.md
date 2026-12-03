@@ -63,16 +63,19 @@ All’avvio `python punkgram.py` apre un menu **procedurale** (non una lista di 
 | **3** | **Monitor** | Watchlist list / add / hunt (+ offri Sherlock) |
 | **4** | **My cases** | Elenco cartelle caso + path grafo/dossier |
 | **5** | **Advanced** | Moduli singoli (profile, people-hunt, pivot, …) |
+| **6** | **Guides** | Playbook in-tool: come procedere nelle ricerche |
 | **9** | **System** | test / config / lang / credits |
 
-Default INVIO → **1 Known target**. Ogni indagine salva sotto `output/cases/<slug>_<timestamp>/` (`manifest.json`, JSON, `dossier.md`, `*_graph.html`).
+Default INVIO → **1 Known target**. Ogni indagine salva sotto `output/cases/<slug>_<timestamp>/` (`manifest.json`, JSON, `dossier.md`, `*_graph.html`).  
+All’avvio di 1/2/3 compare il playbook della situazione; catalogo: menu **6** o `python punkgram.py guides`.
 
 ### Come usarlo (in breve)
 
-1. `python punkgram.py` → **1 Known target** (o **2 Discover** se non hai un canale).
-2. Inserisci `@` / invite `t.me/+…` / titolo / id.
-3. Apri in `output/cases/…` il file **`dossier.md`** e il **`*_graph.html`**.
-4. Metti in **watchlist** solo gli utenti a confidenza **ALTA** (o membership confermata), poi **3 Monitor**.
+1. (Opzionale) menu **6 Guides** se non sai da dove partire.
+2. `python punkgram.py` → **1 Known target** (o **2 Discover** se non hai un canale).
+3. Inserisci `@` / invite `t.me/+…` / titolo / id.
+4. Apri in `output/cases/…` il file **`dossier.md`** e il **`*_graph.html`**.
+5. Metti in **watchlist** solo gli utenti a confidenza **ALTA** (o membership confermata), poi **3 Monitor**.
 
 Guida completa (identità aggregate, confidenza, membership, fonti): **[`docs/USAGE.md`](docs/USAGE.md)#identità-aggregate-e-come-leggere-i-report**.
 
@@ -98,6 +101,7 @@ Su canali con lista membri nascosta PunkGram **non** scarica “tutti gli iscrit
 | `watchlist` | Operator watchlist — `list` / `add` / **`hunt`** |
 | `track` | Fingerprint canale + ri-resolve |
 | `pivot` | Username → **Sherlock** (cross-platform) |
+| `guides` | Playbook ricerca (interactive o `-t overview|known|…`) |
 | `config` / `lang` / `credits` | Sistema |
 
 CLI + flag: [`docs/USAGE.md`](docs/USAGE.md) · Changelog: [`CHANGELOG.md`](CHANGELOG.md) · Business: [`BUSINESS_PLAN.md`](BUSINESS_PLAN.md) · API: [`ROADMAP_API.txt`](ROADMAP_API.txt)

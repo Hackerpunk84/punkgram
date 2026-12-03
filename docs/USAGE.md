@@ -45,9 +45,12 @@ All’avvio senza argomenti compare il logo ASCII **PunkGram** e il menu **Indag
 | **3** | Monitor | Operatori in watchlist / ricomparse |
 | **4** | My cases | Riapri dossier e grafi HTML |
 | **5** | Advanced | Moduli singoli (power user) |
+| **6** | Guides | Playbook: come procedere nelle ricerche |
 | **9** | System | test / config / lingua / crediti |
 
 Output tipico di 1/2: `output/cases/<slug>_<timestamp>/` con `manifest.json`, report JSON, `dossier.md`, grafo HTML.
+
+All’avvio di **1 / 2 / 3** compare il playbook della situazione. Catalogo completo: menu **6** o `python punkgram.py guides`.
 
 **Percorsi tipici:**
 
@@ -55,6 +58,7 @@ Output tipico di 1/2: `output/cases/<slug>_<timestamp>/` con `manifest.json`, re
 2. Membri nascosti → **1** (auto intel + people-hunt)
 3. Superficie sconosciuta → **2 Discover**
 4. Rintraccio → **3 Monitor** → pivot opzionale
+5. Non sai da dove partire → **6 Guides**
 
 ### Cartella caso (`output/cases/`)
 
@@ -81,13 +85,20 @@ PunkGram non è un “elenco membri Telegram”: su molti canali criminali la li
 
 | Passo | Cosa fai | Cosa ottieni |
 |------:|----------|--------------|
-| **1** | `python punkgram.py` → scegli **1 Known target** (o INVIO) | Wizard: profilo → membri/intel/people → media → track → grafo |
+| **0** | (opzionale) menu **6 Guides** o `punkgram.py guides` | Playbook consigliati (overview, known, discover, hidden, monitor, report, pivot) |
+| **1** | `python punkgram.py` → scegli **1 Known target** (o INVIO) | Wizard + playbook a schermo → profilo → people → grafo |
 | **2** | Inserisci `@canale`, link `t.me/+…`, **titolo** dialog o **id** | Resolve anche se `@` pubblico è morto / FloodWait |
 | **3** | Segui i prompt (salva JSON = sì se serve archivio) | Cartella `output/cases/…` |
 | **4** | Apri `dossier.md` e `*_graph.html` nel browser | Sintesi + grafo canale↔persone |
 
 Se **non** hai un target: menu **2 Discover** (pack keyword → chain automatica).  
 Se hai già degli operatori: menu **3 Monitor** (watchlist + hunt + Sherlock opzionale).
+
+```bash
+python punkgram.py guides                 # menu interattivo
+python punkgram.py guides -t overview     # una guida sola
+python punkgram.py guides -t hidden
+```
 
 ### Quando usare cosa
 

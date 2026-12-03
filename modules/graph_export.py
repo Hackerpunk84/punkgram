@@ -461,7 +461,9 @@ button.secondary {{ background:#1e293b; color:var(--text); border:1px solid var(
   <div class="sub">{howto}</div>
   <div class="next">→ {howto_next}</div>
   <div class="toolbar">
-    <button type="button" onclick="resetView()">Reset vista</button>
+    <button type="button" onclick="relayout()">Ridistribuisci</button>
+    <button type="button" class="secondary" onclick="fitView()">Adatta vista</button>
+    <button type="button" class="secondary" onclick="resetView()">Reset zoom</button>
     <button type="button" class="secondary" onclick="downloadJson()">Scarica JSON grafo</button>
   </div>
 </header>
@@ -480,7 +482,8 @@ button.secondary {{ background:#1e293b; color:var(--text); border:1px solid var(
     <strong>Dettaglio nodo</strong>
     <div id="detail">Clicca un nodo nel grafo per vedere ID, @, fonti e significato del collegamento.</div>
     <p class="hint">
-      Pallino rosso = canale di partenza. Verde = utente. Blu = altro canale.
+      Pallino rosso = canale di partenza (fisso al centro). Verde = utente. Blu = altro canale.
+      Trascina i nodi, ruota la rotella per zoom, «Ridistribuisci» se restano ammucchiati.
       Un collegamento non prova sempre l’appartenenza: guarda la confidenza e la fonte.
       File generato da PunkGram — HackerPunk Lab. Uso autorizzato only.
     </p>
@@ -501,14 +504,54 @@ const legend = document.getElementById('legend');
   legend.appendChild(li);
 }});
 
-let nodes = (GRAPH.nodes||[]).map((n,i) => ({{
-  ...n,
-  x: Math.cos(i)*180 + 400,
-  y: Math.sin(i)*180 + 300,
-  vx:0, vy:0, r: n.kind==='seed' ? 16 : 11
-}}));
 const edges = GRAPH.edges||[];
-const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+let nodes = [];
+let byId = {{}};
+let alpha = 1;           // cooling: layout energy
+let settled = false;
+let scale = 1, ox = 0, oy = 0;
+let dragging=null, panning=false, lastX=0, lastY=0;
+
+function idealRadius(n) {{
+  // grow with sqrt(N) so star graphs stay readable
+  return Math.max(220, 55 * Math.sqrt(Math.max(n, 1)));
+}}
+function idealLinkLen(n) {{
+  return Math.max(140, 38 * Math.sqrt(Math.max(n, 1)));
+}}
+
+function placeCircle() {{
+  const raw = GRAPH.nodes || [];
+  const N = raw.length || 1;
+  const R = idealRadius(N);
+  const hasSeed = raw.some(n => n.kind === 'seed');
+  let leaf = 0;
+  const leafCount = Math.max(N - (hasSeed ? 1 : 0), 1);
+  nodes = raw.map((n, i) => {{
+    const isSeed = n.kind === 'seed' || (!hasSeed && i === 0);
+    let x = 0, y = 0;
+    if (!isSeed) {{
+      const ang = (2 * Math.PI * leaf) / leafCount - Math.PI / 2;
+      leaf += 1;
+      // rings by kind so labels do not stack on one circumference
+      let ring = R;
+      if (n.kind === 'channel') ring = R * 1.28;
+      else if (n.kind === 'bot' || n.kind === 'pivot') ring = R * 0.72;
+      x = Math.cos(ang) * ring;
+      y = Math.sin(ang) * ring;
+    }}
+    return {{
+      ...n,
+      x, y,
+      vx: 0, vy: 0,
+      pinned: isSeed,
+      r: isSeed ? 18 : (n.kind === 'channel' ? 13 : 10)
+    }};
+  }});
+  byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+  alpha = 1;
+  settled = false;
+}}
 
 function resize() {{
   const wrap = document.getElementById('canvas-wrap');
@@ -519,21 +562,23 @@ function resize() {{
   canvas.style.height = wrap.clientHeight+'px';
   ctx.setTransform(dpr,0,0,dpr,0,0);
 }}
-window.addEventListener('resize', resize); resize();
-
-let scale = 1, ox = 0, oy = 0, dragging=null, panning=false, lastX=0, lastY=0;
+window.addEventListener('resize', () => {{ resize(); fitView(); }});
 
 canvas.addEventListener('mousedown', e => {{
   const p = screenToWorld(e.offsetX, e.offsetY);
-  const hit = nodes.find(n => (n.x-p.x)**2 + (n.y-p.y)**2 < (n.r+4)**2);
-  if (hit) {{ dragging = hit; showDetail(hit); }}
-  else {{ panning = true; lastX=e.offsetX; lastY=e.offsetY; }}
+  const hit = hitTest(p.x, p.y);
+  if (hit) {{ dragging = hit; showDetail(hit); canvas.style.cursor='grabbing'; }}
+  else {{ panning = true; lastX=e.offsetX; lastY=e.offsetY; canvas.style.cursor='grabbing'; }}
 }});
-window.addEventListener('mouseup', () => {{ dragging=null; panning=false; }});
+window.addEventListener('mouseup', () => {{
+  if (dragging) alpha = Math.max(alpha, 0.35); // reheat a bit after drag
+  dragging=null; panning=false; canvas.style.cursor='grab';
+}});
 canvas.addEventListener('mousemove', e => {{
   if (dragging) {{
     const p = screenToWorld(e.offsetX, e.offsetY);
     dragging.x = p.x; dragging.y = p.y; dragging.vx=0; dragging.vy=0;
+    if (!dragging.pinned) settled = false;
   }} else if (panning) {{
     ox += (e.offsetX-lastX); oy += (e.offsetY-lastY);
     lastX=e.offsetX; lastY=e.offsetY;
@@ -541,12 +586,27 @@ canvas.addEventListener('mousemove', e => {{
 }});
 canvas.addEventListener('wheel', e => {{
   e.preventDefault();
-  const factor = e.deltaY < 0 ? 1.08 : 0.92;
-  scale = Math.min(3, Math.max(0.35, scale*factor));
+  const factor = e.deltaY < 0 ? 1.1 : 0.9;
+  const mx = e.offsetX, my = e.offsetY;
+  const before = screenToWorld(mx, my);
+  scale = Math.min(4, Math.max(0.15, scale*factor));
+  const after = screenToWorld(mx, my);
+  ox += (after.x - before.x) * scale;
+  oy += (after.y - before.y) * scale;
 }}, {{passive:false}});
 
 function screenToWorld(x,y) {{
   return {{ x:(x-ox)/scale, y:(y-oy)/scale }};
+}}
+function hitTest(wx, wy) {{
+  // larger hit box so labels/nodes are easy to click when zoomed out
+  let best=null, bestD=1e9;
+  for (const n of nodes) {{
+    const d2 = (n.x-wx)**2 + (n.y-wy)**2;
+    const thr = (n.r + 10)**2;
+    if (d2 < thr && d2 < bestD) {{ best=n; bestD=d2; }}
+  }}
+  return best;
 }}
 function showDetail(n) {{
   const m = n.meta||{{}};
@@ -568,32 +628,65 @@ function showDetail(n) {{
 }}
 
 function step() {{
-  // simple force layout
-  for (let i=0;i<nodes.length;i++) {{
-    for (let j=i+1;j<nodes.length;j++) {{
+  if (settled && !dragging) return;
+  const N = nodes.length;
+  if (!N) return;
+  const L = idealLinkLen(N);
+  const kRep = L * L;          // repulsion strength
+  const kSpring = 0.06;        // edge spring
+  const kCollide = 1.2;        // hard separation
+  const damp = 0.82;
+
+  // pairwise repulsion + collision
+  for (let i=0;i<N;i++) {{
+    for (let j=i+1;j<N;j++) {{
       const a=nodes[i], b=nodes[j];
       let dx=a.x-b.x, dy=a.y-b.y;
-      let d2 = dx*dx+dy*dy || 0.01;
+      let d2 = dx*dx + dy*dy;
+      if (d2 < 0.01) {{
+        // jitter identical positions
+        dx = (Math.random()-0.5); dy = (Math.random()-0.5);
+        d2 = dx*dx + dy*dy;
+      }}
       let d = Math.sqrt(d2);
-      let f = 900/(d2);
-      dx/=d; dy/=d;
-      a.vx += dx*f; a.vy += dy*f;
-      b.vx -= dx*f; b.vy -= dy*f;
+      const minD = a.r + b.r + 28;
+      let f = (kRep / d2) * alpha;
+      if (d < minD) f += ((minD - d) / d) * kCollide * alpha;
+      dx = (dx/d) * f; dy = (dy/d) * f;
+      if (!a.pinned && a !== dragging) {{ a.vx += dx; a.vy += dy; }}
+      if (!b.pinned && b !== dragging) {{ b.vx -= dx; b.vy -= dy; }}
     }}
   }}
+
+  // springs with ideal length (prevents star collapse)
   edges.forEach(e => {{
     const a=byId[e.from], b=byId[e.to]; if(!a||!b) return;
     let dx=b.x-a.x, dy=b.y-a.y;
-    a.vx += dx*0.01; a.vy += dy*0.01;
-    b.vx -= dx*0.01; b.vy -= dy*0.01;
+    let d = Math.sqrt(dx*dx+dy*dy) || 0.01;
+    const force = (d - L) * kSpring * alpha;
+    dx = (dx/d) * force; dy = (dy/d) * force;
+    if (!a.pinned && a !== dragging) {{ a.vx += dx; a.vy += dy; }}
+    if (!b.pinned && b !== dragging) {{ b.vx -= dx; b.vy -= dy; }}
   }});
-  const cx=400, cy=300;
+
+  // weak pull toward origin so graph stays framed (seed already pinned)
+  const kCenter = 0.0008 * alpha;
   nodes.forEach(n => {{
-    n.vx += (cx-n.x)*0.002;
-    n.vy += (cy-n.y)*0.002;
-    n.vx *= 0.85; n.vy *= 0.85;
-    if (n !== dragging) {{ n.x += n.vx; n.y += n.vy; }}
+    if (n.pinned || n === dragging) {{
+      if (n.pinned) {{ n.x = 0; n.y = 0; n.vx = 0; n.vy = 0; }}
+      return;
+    }}
+    n.vx += -n.x * kCenter;
+    n.vy += -n.y * kCenter;
+    n.vx *= damp; n.vy *= damp;
+    // clamp velocity to avoid explosions
+    const sp = Math.sqrt(n.vx*n.vx + n.vy*n.vy);
+    if (sp > 28) {{ n.vx = n.vx/sp*28; n.vy = n.vy/sp*28; }}
+    n.x += n.vx; n.y += n.vy;
   }});
+
+  alpha *= 0.988;
+  if (alpha < 0.015) {{ alpha = 0; settled = true; fitView(); }}
 }}
 
 function draw() {{
@@ -601,31 +694,69 @@ function draw() {{
   ctx.clearRect(0,0,w,h);
   ctx.save();
   ctx.translate(ox, oy); ctx.scale(scale, scale);
+
+  // soft ring guide around seed
+  ctx.beginPath();
+  ctx.arc(0, 0, idealRadius(nodes.length), 0, Math.PI*2);
+  ctx.strokeStyle = 'rgba(56,189,248,.12)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([6,8]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
   edges.forEach(e => {{
     const a=byId[e.from], b=byId[e.to]; if(!a||!b) return;
     ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y);
-    ctx.strokeStyle = 'rgba(148,163,184,.45)'; ctx.lineWidth = 1.2; ctx.stroke();
-    const mx=(a.x+b.x)/2, my=(a.y+b.y)/2;
-    ctx.fillStyle = 'rgba(148,163,184,.75)'; ctx.font = '10px sans-serif';
-    ctx.fillText(String(e.relation||'').slice(0,18), mx+4, my-4);
+    ctx.strokeStyle = 'rgba(148,163,184,.4)'; ctx.lineWidth = 1.1; ctx.stroke();
+    if (scale > 0.55) {{
+      const mx=(a.x+b.x)/2, my=(a.y+b.y)/2;
+      ctx.fillStyle = 'rgba(148,163,184,.65)'; ctx.font = '10px sans-serif';
+      ctx.fillText(String(e.relation||'').slice(0,16), mx+4, my-4);
+    }}
   }});
   nodes.forEach(n => {{
     ctx.beginPath(); ctx.arc(n.x,n.y,n.r,0,Math.PI*2);
     ctx.fillStyle = COLORS[n.kind] || '#94a3b8'; ctx.fill();
-    ctx.lineWidth = 2; ctx.strokeStyle = '#0f172a'; ctx.stroke();
-    ctx.fillStyle = '#e2e8f0'; ctx.font = '12px sans-serif';
-    ctx.fillText(String(n.label||'').slice(0,22), n.x+n.r+4, n.y+4);
+    ctx.lineWidth = n.pinned ? 3 : 2;
+    ctx.strokeStyle = n.pinned ? '#fda4af' : '#0f172a';
+    ctx.stroke();
+    if (scale > 0.4) {{
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = (n.pinned ? 'bold 13px' : '12px') + ' sans-serif';
+      ctx.fillText(String(n.label||'').slice(0,24), n.x+n.r+5, n.y+4);
+    }}
   }});
   ctx.restore();
 }}
 
 function loop() {{ step(); draw(); requestAnimationFrame(loop); }}
-function resetView() {{ scale=1; ox=0; oy=0; }}
+
+function fitView() {{
+  if (!nodes.length) return;
+  let minX=Infinity, minY=Infinity, maxX=-Infinity, maxY=-Infinity;
+  nodes.forEach(n => {{
+    minX=Math.min(minX, n.x-40); maxX=Math.max(maxX, n.x+120);
+    minY=Math.min(minY, n.y-40); maxY=Math.max(maxY, n.y+40);
+  }});
+  const bw = Math.max(maxX-minX, 80), bh = Math.max(maxY-minY, 80);
+  const w = canvas.clientWidth || 800, h = canvas.clientHeight || 520;
+  const pad = 48;
+  scale = Math.min((w-pad*2)/bw, (h-pad*2)/bh, 2.2);
+  scale = Math.max(0.2, scale);
+  ox = w/2 - ((minX+maxX)/2) * scale;
+  oy = h/2 - ((minY+maxY)/2) * scale;
+}}
+function resetView() {{ fitView(); }}
+function relayout() {{ placeCircle(); resize(); fitView(); }}
 function downloadJson() {{
   const blob = new Blob([JSON.stringify(GRAPH,null,2)], {{type:'application/json'}});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   a.download = 'punkgram_graph.json'; a.click();
 }}
+
+placeCircle();
+resize();
+fitView();
 loop();
 </script>
 </body>

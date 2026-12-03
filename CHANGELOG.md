@@ -7,6 +7,8 @@ Formato: più recente in alto.
 
 ## v0.4.1-test — 2026-12-03
 
+- Menu **6 Guides** + `punkgram.py guides` — playbook in-tool su come procedere
+- Playbook automatico all’avvio di indagini 1 / 2 / 3 (known, discover, monitor)
 - Menu **indagini guidate** (Known target / Discover / Monitor / My cases / Advanced / System)
 - Cartelle caso in `output/cases/` con `manifest.json`, `dossier.md`, grafo HTML
 - Report in linguaggio chiaro (confidenza ALTA/MEDIA/BASSA, membership, fonti)
