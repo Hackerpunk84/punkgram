@@ -336,6 +336,7 @@ punkgram/
 | `v0.3.0-test` | Cybercrime discovery + channel fingerprints |
 | `v0.4.0-test` | CHAIN + watchlist hunt + menu pipeline strutturale |
 | `v0.4.1-test` | **Indagini guidate**, case folder, grafo HTML, Sherlock pivot, report UX |
+| (repo) | Owner GitHub: **hackerpunk2019/punkgram** — vedi [`CHANGELOG.md`](CHANGELOG.md) |
 
 ---
 
