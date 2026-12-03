@@ -100,7 +100,7 @@ Su canali con lista membri nascosta PunkGram **non** scarica “tutti gli iscrit
 | `pivot` | Username → **Sherlock** (cross-platform) |
 | `config` / `lang` / `credits` | Sistema |
 
-CLI + flag: [`docs/USAGE.md`](docs/USAGE.md) · Business: [`BUSINESS_PLAN.md`](BUSINESS_PLAN.md) · API: [`ROADMAP_API.txt`](ROADMAP_API.txt)
+CLI + flag: [`docs/USAGE.md`](docs/USAGE.md) · Changelog: [`CHANGELOG.md`](CHANGELOG.md) · Business: [`BUSINESS_PLAN.md`](BUSINESS_PLAN.md) · API: [`ROADMAP_API.txt`](ROADMAP_API.txt)
 
 ---
 

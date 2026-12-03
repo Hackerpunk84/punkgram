@@ -1,4 +1,4 @@
-"""Credits: @hackerpunk — PhD Curzi Fernando L.
+"""Credits: @hackerpunk2019 — PhD Curzi Fernando L.
 
 Extra search surfaces to widen PunkGram discovery beyond contacts.Search
 and messages.SearchGlobal:

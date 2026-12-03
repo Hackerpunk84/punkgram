@@ -1,6 +1,8 @@
 # PunkGram — Guida d’uso
 
-**Versione:** `v0.4.1-test` — indagini guidate · cases · grafo HTML · Sherlock pivot.
+**Versione:** `v0.4.1-test` — indagini guidate · cases · grafo HTML · Sherlock pivot.  
+**Repo:** [github.com/hackerpunk2019/punkgram](https://github.com/hackerpunk2019/punkgram) · **Author:** [@hackerpunk2019](https://github.com/hackerpunk2019)  
+**Changelog:** [`../CHANGELOG.md`](../CHANGELOG.md)
 
 ## Video demo
 

@@ -1,4 +1,4 @@
-"""Credits: @hackerpunk — PhD Curzi Fernando L. Professional terminal UI helpers for PunkGram."""
+"""Credits: @hackerpunk2019 — PhD Curzi Fernando L. Professional terminal UI helpers for PunkGram."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ TOOL_SLUG = "punkgram"
 TOOL_TAGLINE = "HackerPunk Telegram OSINT Toolkit"
 TOOL_VERSION = "0.4.1-test"
 TOOL_STAGE = "guided investigations · cases · sherlock pivot"
-AUTHOR = "@hackerpunk — PhD Curzi Fernando L."
+AUTHOR = "@hackerpunk2019 — PhD Curzi Fernando L."
 LAB = "HackerPunk Lab"
 BLOG_URL = "https://hackerpunk.it"
 GITHUB_URL = "https://github.com/hackerpunk2019/punkgram"

@@ -1,4 +1,4 @@
-"""Credits: @hackerpunk — PhD Curzi Fernando L.
+"""Credits: @hackerpunk2019 — PhD Curzi Fernando L.
 
 Build channel↔user / channel↔channel link graphs and export a self-contained
 HTML viewer (offline-friendly, open in any browser).

@@ -152,7 +152,7 @@ SLIDES: list[tuple[float, str, str, list[str]]] = [
         "10  CREDITS",
         "SISTEMA — info PunkGram",
         [
-            "Autore: @hackerpunk — PhD Curzi Fernando L.",
+            "Autore: @hackerpunk2019 — PhD Curzi Fernando L.",
             "Lab: HackerPunk Lab",
             "Versione, note sul naming e crediti",
         ],

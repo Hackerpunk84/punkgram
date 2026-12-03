@@ -1,4 +1,4 @@
-"""Credits: @hackerpunk — PhD Curzi Fernando L.
+"""Credits: @hackerpunk2019 — PhD Curzi Fernando L.
 
 Plain-language legends for terminal reports — for operators who are not
 Telegram API experts (LE / analysts).

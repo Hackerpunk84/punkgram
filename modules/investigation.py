@@ -1,4 +1,4 @@
-"""Credits: @hackerpunk — PhD Curzi Fernando L.
+"""Credits: @hackerpunk2019 — PhD Curzi Fernando L.
 
 Guided investigation wizards + case folders for LE-friendly procedural UX.
 Orchestrates existing modules; does not add new Telegram API paths.

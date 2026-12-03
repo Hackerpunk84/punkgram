@@ -1,4 +1,4 @@
-"""Credits: @hackerpunk — PhD Curzi Fernando L.
+"""Credits: @hackerpunk2019 — PhD Curzi Fernando L.
 
 Cybercrime channel discovery — authorized threat-intel / lab OSINT.
 

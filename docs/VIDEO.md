@@ -1,6 +1,7 @@
 # PunkGram — Video demo
 
-Demo in **due parti** (registrazione desktop HackerPunk Lab).
+Demo in **due parti** (registrazione desktop HackerPunk Lab).  
+Repo: [hackerpunk2019/punkgram](https://github.com/hackerpunk2019/punkgram) · Author: [@hackerpunk2019](https://github.com/hackerpunk2019)
 
 ## Anteprima
 

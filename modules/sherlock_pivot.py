@@ -1,4 +1,4 @@
-"""Credits: @hackerpunk — PhD Curzi Fernando L.
+"""Credits: @hackerpunk2019 — PhD Curzi Fernando L.
 
 Sherlock integration for cross-platform username pivoting
 (Hackers-Arise: Telegram OSINT → Sherlock).

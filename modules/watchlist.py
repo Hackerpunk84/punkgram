@@ -1,4 +1,4 @@
-"""Credits: @hackerpunk — PhD Curzi Fernando L.
+"""Credits: @hackerpunk2019 — PhD Curzi Fernando L.
 
 User/operator watchlist — persist Telegram user ids (also without @username)
 and related channels for re-appearance / cross-target tracking.

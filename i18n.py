@@ -1,4 +1,4 @@
-"""Credits: @hackerpunk — PhD Curzi Fernando L.
+"""Credits: @hackerpunk2019 — PhD Curzi Fernando L.
 
 Lightweight UI i18n — English (default) / Italian.
 Persisted via .env LANGUAGE=en|it

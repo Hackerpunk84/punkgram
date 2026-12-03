@@ -3,7 +3,7 @@
 PunkGram — HackerPunk Telegram OSINT Toolkit
 ============================================
 Version : 0.4.1-test (guided investigations · cases · sherlock pivot)
-Author  : @hackerpunk — PhD Curzi Fernando L.
+Author  : @hackerpunk2019 — PhD Curzi Fernando L.
 Lab     : HackerPunk Lab
 
 Based on methodology from Hackers-Arise (Telegram OSINT toolkit article).

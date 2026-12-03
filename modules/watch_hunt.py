@@ -1,4 +1,4 @@
-"""Credits: @hackerpunk — PhD Curzi Fernando L.
+"""Credits: @hackerpunk2019 — PhD Curzi Fernando L.
 
 Cross-channel watchlist hunt — follow watched user ids / @usernames into
 less-protected surfaces (common chats, public megagroups, soft fingerprints).

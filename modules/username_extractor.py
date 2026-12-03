@@ -1,4 +1,4 @@
-"""Credits: @hackerpunk — PhD Curzi Fernando L.
+"""Credits: @hackerpunk2019 — PhD Curzi Fernando L.
 
 Extract deduplicated Telegram usernames from SQLite + optional JSON reports
 for cross-platform pivoting (Sherlock), following Hackers-Arise methodology.

@@ -1,4 +1,4 @@
-"""Credits: @hackerpunk — PhD Curzi Fernando L."""
+"""Credits: @hackerpunk2019 — PhD Curzi Fernando L."""
 from __future__ import annotations
 
 import atexit

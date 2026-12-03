@@ -1,4 +1,4 @@
-"""Credits: @hackerpunk — PhD Curzi Fernando L.
+"""Credits: @hackerpunk2019 — PhD Curzi Fernando L.
 
 Non-interactive OSINT chain:
   cybercrime discovery → pick best target → members → people-hunt →

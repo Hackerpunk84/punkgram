@@ -1,4 +1,4 @@
-"""Credits: @hackerpunk — PhD Curzi Fernando L.
+"""Credits: @hackerpunk2019 — PhD Curzi Fernando L.
 
 People-hunt — alternate Telegram API paths to recover admin / user / bot
 identities when classic GetParticipants fails (broadcast channels like
