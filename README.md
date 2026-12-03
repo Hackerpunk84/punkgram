@@ -355,12 +355,6 @@ Tool pensato per **esercitazioni OSINT autorizzate** e hardening. L’operatore 
 **PunkGram** — HackerPunk Lab  
 Author: **@hackerpunk2019 — PhD Curzi Fernando L.**  
 Blog: [https://hackerpunk.it](https://hackerpunk.it)  
-GitHub: [https://github.com/hackerpunk2019/punkgram](https://github.com/hackerpunk2019/punkgram)  
-Contact: `hackerpunk2020@gmail.com`
-
-### Donate
-
-Supporta lo sviluppo via **PayPal**:  
-[Donate](https://www.paypal.com/donate/?business=Mariaripaltatummillo%40gmail.com&currency_code=EUR) · `Mariaripaltatummillo@gmail.com`
+GitHub: [https://github.com/hackerpunk2019/punkgram](https://github.com/hackerpunk2019/punkgram)
 
 Metodologia di riferimento: toolkit OSINT Telegram (Hackers-Arise).

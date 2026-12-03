@@ -39,8 +39,6 @@ Author: {ui.AUTHOR}
 Lab: {ui.LAB}
 Blog: {ui.BLOG_URL}
 GitHub: {ui.GITHUB_URL}
-Donate (PayPal): {ui.DONATE_URL}
-PayPal: {ui.PAYPAL_EMAIL}
 Slug: {ui.TOOL_SLUG}
 
 Naming candidates:
