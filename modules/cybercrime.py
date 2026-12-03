@@ -1045,7 +1045,7 @@ async def discover_cybercrime(
 
 
 def display_cybercrime(report: dict):
-    ui.report_begin("CYBERCRIME", subtitle=str(report.get("pack") or ""))
+    ui.report_begin("CYBERCRIME", subtitle=str(report.get("pack") or ""), kind="cybercrime")
     console.print(
         Panel(
             f"[bold cyan]Cybercrime discovery[/bold cyan]\n"

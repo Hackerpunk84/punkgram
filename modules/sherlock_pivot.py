@@ -240,7 +240,7 @@ def export_pivot_csv(summary: list[dict], path: str | Path) -> Path:
 
 
 def display_pivot(results: list[dict]) -> None:
-    ui.report_begin("PIVOT · SHERLOCK", subtitle=f"usernames={len(results)}")
+    ui.report_begin("PIVOT · SHERLOCK", subtitle=f"usernames={len(results)}", kind="pivot")
     ui.console.print(
         f"[dim]{i18n.t('howto_pivot')}[/dim]\n[cyan]→ {i18n.t('howto_pivot_next')}[/cyan]\n"
     )

@@ -99,7 +99,7 @@ def display_members(target: str, members: list[dict], preview: int = 50):
     staff.sort(key=lambda m: (0 if m.get("role") == "creator" else 1, (m.get("username") or "")))
     regular = [m for m in members if m.get("role") not in ("creator", "admin")]
 
-    ui.report_begin("MEMBERS", subtitle=str(target))
+    ui.report_begin("MEMBERS", subtitle=str(target), kind="members")
     console.print(
         Panel(
             f"[bold cyan]Members Report: {target}[/bold cyan]\n"

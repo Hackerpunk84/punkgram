@@ -17,7 +17,7 @@ from rich.table import Table
 import i18n
 import ui
 import utils
-from modules.report_guide import confidence_of, print_howto, summarize_people
+from modules.report_guide import confidence_of, summarize_people
 
 CASES_ROOT = Path("output/cases")
 
@@ -82,7 +82,7 @@ def list_cases(limit: int = 30) -> list[dict]:
 
 
 def display_cases(rows: list[dict]) -> None:
-    ui.report_begin("CASES", subtitle=i18n.t("cases_sub"))
+    ui.report_begin("CASES", subtitle=i18n.t("cases_sub"), kind="cases")
     if not rows:
         ui.warn(i18n.t("cases_empty"))
         ui.report_end()
@@ -168,8 +168,7 @@ async def investigate_known_target(
             border_style="bright_blue",
         )
     )
-    ui.tip(f"Target → {target}")
-    ui.tip(f"Case → {case_dir}/")
+    ui.case_begin(target=target, case_dir=str(case_dir), label=i18n.t("case_ctx_label"))
 
     # 1) Profile
     ui.step(1, 6, i18n.t("inv_step_profile"))
@@ -243,6 +242,7 @@ async def investigate_known_target(
         )
         write_manifest(case_dir, manifest)
         ui.ok(i18n.t("inv_case_saved", path=str(case_dir)))
+        ui.case_end(summary=i18n.t("inv_case_saved", path=str(case_dir)))
         return manifest
 
     # MEGAGROUP → members
@@ -283,7 +283,6 @@ async def investigate_known_target(
     # BROADCAST / hidden → intel + people-hunt
     if broadcast or not members:
         ui.step(3, 6, i18n.t("inv_step_intel"))
-        print_howto("intel")
         try:
             intel = await gather_channel_intel(
                 client,
@@ -305,7 +304,6 @@ async def investigate_known_target(
             notes.append(f"intel: {type(e).__name__}: {e}")
 
         ui.step(4, 6, i18n.t("inv_step_people"))
-        print_howto("people")
         try:
             ph_report = await gather_people_hunt(
                 client,
@@ -451,6 +449,7 @@ async def investigate_known_target(
     ui.ok(i18n.t("inv_case_saved", path=str(case_dir)))
     if artifacts.get("graph"):
         ui.tip(i18n.t("open_graph_hint") + f" → {artifacts['graph']}")
+    ui.case_end(summary=i18n.t("inv_case_saved", path=str(case_dir)))
     return manifest
 
 
@@ -585,7 +584,11 @@ async def investigate_discovery(
 
     case_dir = new_case_dir(pack, kind="discovery")
     ui.section(i18n.t("inv_disc_title"), i18n.t("inv_disc_sub"))
-    ui.tip(f"Case → {case_dir}/")
+    ui.case_begin(
+        target=f"pack:{pack}",
+        case_dir=str(case_dir),
+        label=i18n.t("case_ctx_label"),
+    )
     report = await run_osint_chain(
         client,
         pack=pack,
@@ -631,4 +634,5 @@ async def investigate_discovery(
     }
     write_manifest(case_dir, manifest)
     ui.ok(i18n.t("inv_case_saved", path=str(case_dir)))
+    ui.case_end(summary=i18n.t("inv_case_saved", path=str(case_dir)))
     return manifest

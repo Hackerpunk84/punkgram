@@ -1418,6 +1418,7 @@ def display_people_hunt(report: dict):
     ui.report_begin(
         "PEOPLE-HUNT",
         subtitle=str(ch.get("title") or report.get("queried_target") or ""),
+        kind="people",
     )
     print_howto("people")
     console.print(

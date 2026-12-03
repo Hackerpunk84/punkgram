@@ -390,6 +390,7 @@ def display_channel_intel(report: dict):
     ui.report_begin(
         "CHANNEL-INTEL",
         subtitle=str(ch.get("title") or report.get("queried_target") or ""),
+        kind="intel",
     )
     print_howto("intel")
     surface = (

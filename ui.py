@@ -17,9 +17,20 @@ console = Console()
 # Interactive guide color (violet / magenta) — y/n, defaults, choose option, empty hints
 GUIDE_FG = "bright_magenta"
 
-# Visual layers: progress (dim) vs REPORT (green rules) vs prompts
-_PROGRESS_STYLE = "dim cyan"
+# Visual layers: progress (soft slate) vs REPORT (structured case blocks) vs prompts
+_PROGRESS_STYLE = "#64748b"  # slate — tenui durante i caricamenti
+_PROGRESS_PREFIX = "···"
 _REPORT_STYLE = "green"
+_CASE_STYLE = "bright_blue"
+
+# Active investigation / multi-report context (linking related reports)
+_case_ctx: dict = {
+    "active": False,
+    "label": "",
+    "target": "",
+    "case_dir": "",
+    "index": 0,
+}
 
 # --- Identity ---------------------------------------------------------------
 TOOL_NAME = "PunkGram"
@@ -141,9 +152,13 @@ def err(msg: str):
     console.print(f"[red]✖  {msg}[/red]")
 
 
+def info(msg: str) -> None:
+    console.print(f"[dim]·  {msg}[/dim]")
+
+
 def progress(msg: str) -> None:
-    """Loading / live-scan noise — kept visually quieter than final reports."""
-    console.print(f"[{_PROGRESS_STYLE}]··· {msg}[/{_PROGRESS_STYLE}]")
+    """Loading / live-scan — soft slate, quieter than final reports."""
+    console.print(f"[{_PROGRESS_STYLE}]{_PROGRESS_PREFIX} {msg}[/{_PROGRESS_STYLE}]")
 
 
 def step(n: int, total: int, label: str):
@@ -158,13 +173,81 @@ def rule(title: str | None = None, *, style: str = "dim") -> None:
         console.print(Rule(style=style))
 
 
-def report_begin(title: str, subtitle: str | None = None) -> None:
-    """Hard visual break between loading logs and the final report block."""
+def case_begin(
+    *,
+    target: str | None = None,
+    case_dir: str | None = None,
+    label: str | None = None,
+) -> None:
+    """Open a multi-report investigation context so later reports show linkage."""
+    _case_ctx["active"] = True
+    _case_ctx["label"] = label or i18n.t("case_ctx_label")
+    _case_ctx["target"] = target or ""
+    _case_ctx["case_dir"] = str(case_dir or "")
+    _case_ctx["index"] = 0
     blank(1)
+    bits = [f"[bold]{_case_ctx['label']}[/bold]"]
+    if _case_ctx["target"]:
+        bits.append(f"target [cyan]{_case_ctx['target']}[/cyan]")
+    if _case_ctx["case_dir"]:
+        bits.append(f"[dim]{_case_ctx['case_dir']}[/dim]")
+    console.print(
+        Panel(
+            " · ".join(bits)
+            + "\n"
+            + f"[dim]{i18n.t('case_ctx_hint')}[/dim]",
+            title=i18n.t("case_ctx_title"),
+            border_style=_CASE_STYLE,
+            box=box.ROUNDED,
+            padding=(0, 1),
+        )
+    )
+
+
+def case_end(summary: str | None = None) -> None:
+    """Close investigation context after the last related report."""
+    if not _case_ctx.get("active"):
+        return
+    n = int(_case_ctx.get("index") or 0)
+    blank(1)
+    body = i18n.t("case_ctx_end", n=n)
+    if summary:
+        body += f"\n{summary}"
+    if _case_ctx.get("case_dir"):
+        body += f"\n[dim]→ {_case_ctx['case_dir']}[/dim]"
+    console.print(
+        Panel(body, title=i18n.t("case_ctx_end_title"), border_style=_CASE_STYLE, box=box.ROUNDED)
+    )
+    _case_ctx["active"] = False
+    _case_ctx["index"] = 0
+
+
+def report_begin(
+    title: str,
+    subtitle: str | None = None,
+    *,
+    kind: str | None = None,
+    explain: str | None = None,
+    relate: str | None = None,
+) -> None:
+    """Structured report block: optional case linkage + what you are reading."""
+    blank(1)
+    part_tag = ""
+    if _case_ctx.get("active"):
+        _case_ctx["index"] = int(_case_ctx.get("index") or 0) + 1
+        part_tag = f"  #{_case_ctx['index']}"
+        link = i18n.t(
+            "case_ctx_part",
+            n=_case_ctx["index"],
+            target=_case_ctx.get("target") or "—",
+        )
+        console.print(f"[{_CASE_STYLE}]┌─ {link}[/{_CASE_STYLE}]")
+
+    head = f" REPORT{part_tag} "
     console.print(
         Rule(
             Text.assemble(
-                (" REPORT ", "bold white on dark_green"),
+                (head, "bold white on dark_green"),
                 (" ", ""),
                 (title, "bold green"),
             ),
@@ -174,9 +257,39 @@ def report_begin(title: str, subtitle: str | None = None) -> None:
     if subtitle:
         console.print(f"[dim]{subtitle}[/dim]")
 
+    # What am I reading? + how it links to other reports
+    exp = explain
+    rel = relate
+    if kind:
+        if exp is None:
+            key = f"explain_{kind}"
+            val = i18n.t(key)
+            exp = val if val != key else None
+        if rel is None:
+            key = f"relate_{kind}"
+            val = i18n.t(key)
+            rel = val if val != key else None
+    if exp or rel:
+        lines = []
+        if exp:
+            lines.append(f"[bold]{i18n.t('report_reading')}[/bold]\n{exp}")
+        if rel:
+            lines.append(f"[bold]{i18n.t('report_links')}[/bold]\n[cyan]→ {rel}[/cyan]")
+        console.print(
+            Panel(
+                "\n\n".join(lines),
+                title=i18n.t("report_context_title"),
+                border_style="dim cyan",
+                box=box.ROUNDED,
+                padding=(0, 1),
+            )
+        )
+
 
 def report_end() -> None:
     """Close the report block so the next prompt/save stands apart."""
+    if _case_ctx.get("active"):
+        console.print(f"[{_CASE_STYLE}]└─ {i18n.t('case_ctx_part_end')}[/{_CASE_STYLE}]")
     console.print(Rule(style=_REPORT_STYLE))
     blank(1)
 

@@ -237,7 +237,7 @@ def display_watchlist(rows: list[dict]) -> None:
     import i18n
     import ui
 
-    ui.report_begin(i18n.t("tbl_watchlist"), subtitle=f"{len(rows)} users")
+    ui.report_begin(i18n.t("tbl_watchlist"), subtitle=f"{len(rows)} users", kind="watchlist")
     t = Table(box=box.ROUNDED)
     t.add_column(i18n.t("th_id"), style="cyan")
     t.add_column(i18n.t("th_username"), style="green")

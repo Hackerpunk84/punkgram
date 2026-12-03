@@ -57,7 +57,7 @@ def display_messages(target: str, messages: list[dict], preview: int = 30):
     pinned = sum(1 for m in messages if m.get("pinned"))
     total_views = sum(int(m.get("views") or 0) for m in messages)
 
-    ui.report_begin("MESSAGES", subtitle=str(target))
+    ui.report_begin("MESSAGES", subtitle=str(target), kind="messages")
     console.print(
         Panel(
             f"[bold cyan]Messages Report: {target}[/bold cyan]\n"

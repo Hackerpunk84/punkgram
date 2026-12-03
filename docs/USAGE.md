@@ -170,11 +170,13 @@ Le **fonti** dicono *come* abbiamo trovato la persona — **non** equivalgono a 
 
 | File | A cosa serve |
 |------|----------------|
-| Tabella terminale | Anteprima operativa + pannello «Come leggere questo report» |
+| Tabella terminale | Blocchi **REPORT #n** nello stesso caso, con pannello «Cosa stai leggendo» + collegamento al report successivo |
 | `dossier.md` | Riepilogo caso in Markdown (staff, umani per confidenza, telefoni, GPS, pivot) |
 | `*.json` | Stessi dati macchina-leggibili / archivio |
 | `*_graph.html` | Grafo interattivo canale↔persone (apri nel browser) |
 | `manifest.json` | Indice della cartella caso (passi, conteggi, path) |
+
+In indagine guidata compare prima il pannello **CASO DI INDAGINE** (stesso target): ogni report ha un numero e spiega se segue PROFILE / INTEL / PEOPLE… I **caricamenti** (`···`) restano in grigio tenue rispetto ai blocchi REPORT.
 
 Nel `dossier.md` trovi anche: **staff** (owner/admin se esposti), **umani aggregati**, conteggio **alta confidenza**, telefoni/GPS se emersi.
 

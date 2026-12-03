@@ -986,6 +986,7 @@ def display_watch_hunt(report: dict) -> None:
     ui.report_begin(
         "WATCHLIST · HUNT",
         subtitle=f"watched={report.get('watched_count')} hits={report.get('hit_count', 0)}",
+        kind="watch",
     )
     print_howto("watch")
     console.print(

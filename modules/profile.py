@@ -123,7 +123,7 @@ def display_profile(data: dict):
     if not data:
         return
 
-    ui.report_begin("PROFILE", subtitle=str(data.get("queried_target") or ""))
+    ui.report_begin("PROFILE", subtitle=str(data.get("queried_target") or ""), kind="profile")
     console.print(
         Panel(
             f"[bold cyan]Profile Lookup: {data.get('queried_target')}[/bold cyan]",

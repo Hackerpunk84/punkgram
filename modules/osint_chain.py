@@ -422,7 +422,7 @@ async def run_osint_chain(
     except Exception as e:
         ui.tip(f"graph export skipped: {type(e).__name__}: {e}")
 
-    ui.report_begin("OSINT CHAIN")
+    ui.report_begin("OSINT CHAIN", kind="chain")
     print(f"targets={len(report['entries'])} pack={pack}")
     for d in report["dossiers"]:
         print(
