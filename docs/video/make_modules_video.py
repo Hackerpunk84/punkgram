@@ -204,7 +204,7 @@ SLIDES: list[tuple[float, str, str, list[str]]] = [
         "Fine",
         "PunkGram — HackerPunk Lab",
         [
-            "Repo: github.com/Hackerpunk84/punkgram",
+            "Repo: github.com/hackerpunk2019/punkgram",
             "Avvio:  python punkgram.py",
             "Solo OSINT autorizzato / lab",
         ],

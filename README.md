@@ -7,10 +7,10 @@
 | | |
 |---|---|
 | **Version** | `v0.4.1-test` |
-| **Author** | [@hackerpunk](https://github.com/Hackerpunk84) — PhD Curzi Fernando L. |
+| **Author** | [@hackerpunk2019](https://github.com/hackerpunk2019) — PhD Curzi Fernando L. |
 | **Lab** | HackerPunk Lab |
 | **Blog** | [hackerpunk.it](https://hackerpunk.it) |
-| **GitHub** | [Hackerpunk84/punkgram](https://github.com/Hackerpunk84/punkgram) |
+| **GitHub** | [hackerpunk2019/punkgram](https://github.com/hackerpunk2019/punkgram) |
 | **License** | [MIT](LICENSE) |
 | **Stack** | Python 3.10+, Telethon, Click, Rich |
 
@@ -107,7 +107,7 @@ CLI + flag: [`docs/USAGE.md`](docs/USAGE.md) · Business: [`BUSINESS_PLAN.md`](B
 ## Installazione
 
 ```bash
-git clone https://github.com/Hackerpunk84/punkgram.git
+git clone https://github.com/hackerpunk2019/punkgram.git
 cd punkgram
 python3 -m venv venv
 source venv/bin/activate
@@ -350,7 +350,7 @@ Tool pensato per **esercitazioni OSINT autorizzate** e hardening. L’operatore 
 **PunkGram** — HackerPunk Lab  
 Author: **@hackerpunk — PhD Curzi Fernando L.**  
 Blog: [https://hackerpunk.it](https://hackerpunk.it)  
-GitHub: [https://github.com/Hackerpunk84/punkgram](https://github.com/Hackerpunk84/punkgram)  
+GitHub: [https://github.com/hackerpunk2019/punkgram](https://github.com/hackerpunk2019/punkgram)  
 Contact: `hackerpunk2020@gmail.com`
 
 ### Donate

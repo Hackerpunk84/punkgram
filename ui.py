@@ -30,7 +30,7 @@ TOOL_STAGE = "guided investigations · cases · sherlock pivot"
 AUTHOR = "@hackerpunk — PhD Curzi Fernando L."
 LAB = "HackerPunk Lab"
 BLOG_URL = "https://hackerpunk.it"
-GITHUB_URL = "https://github.com/Hackerpunk84/punkgram"
+GITHUB_URL = "https://github.com/hackerpunk2019/punkgram"
 PAYPAL_EMAIL = "Mariaripaltatummillo@gmail.com"
 DONATE_URL = (
     "https://www.paypal.com/donate/"

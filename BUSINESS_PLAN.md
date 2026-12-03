@@ -2,7 +2,7 @@
 
 **Product:** HackerPunk Telegram OSINT Toolkit  
 **Owner:** @hackerpunk — PhD Curzi Fernando L. (`hackerpunk2020@gmail.com`)  
-**Repo:** https://github.com/Hackerpunk84/punkgram  
+**Repo:** https://github.com/hackerpunk2019/punkgram  
 **License base:** MIT (community) + commercial Pro overlay  
 **Stage:** v0.3.x — discovery + channel fingerprint tracking
 
