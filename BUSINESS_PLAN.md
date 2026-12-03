@@ -1,7 +1,7 @@
 # PunkGram — Business Plan (lab → revenue)
 
 **Product:** HackerPunk Telegram OSINT Toolkit  
-**Owner:** @hackerpunk2019 — PhD Curzi Fernando L. (`hackerpunk2020@gmail.com`)  
+**Owner:** @hackerpunk2019 — PhD Curzi Fernando L.  
 **Repo:** https://github.com/hackerpunk2019/punkgram  
 **License base:** MIT (community) + commercial Pro overlay  
 **Stage:** v0.3.x — discovery + channel fingerprint tracking
