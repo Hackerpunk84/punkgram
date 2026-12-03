@@ -354,7 +354,6 @@ def display_media(target: str, results: list[dict], preview: int = 30):
         )
     )
 
-    import i18n
 
     table = Table(
         title=f" {i18n.t('tbl_media')} ({min(preview, len(results))}/{len(results)})",

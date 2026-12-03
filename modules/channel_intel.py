@@ -35,6 +35,7 @@ from telethon.tl.types import (
 
 from client import resolve_entity
 
+import i18n
 import ui
 
 console = Console()
@@ -382,7 +383,6 @@ async def gather_channel_intel(
 
 def display_channel_intel(report: dict):
     """Rich terminal report for advanced channel intel."""
-    import i18n
     from modules.report_guide import print_howto
 
     ch = report.get("channel") or {}

@@ -31,6 +31,7 @@ from telethon.tl.types import (
 from client import resolve_entity
 from modules.watchlist import list_watchlist, upsert_watch_user
 from utils import DB_PATH
+import i18n
 import ui
 
 console = Console()
@@ -983,7 +984,6 @@ async def hunt_watchlist(
 def display_watch_hunt(report: dict) -> None:
     from modules.report_guide import print_howto
 
-    import i18n
 
     ui.report_begin(
         i18n.t("rpt_watch_hunt"),
@@ -1003,7 +1003,6 @@ def display_watch_hunt(report: dict) -> None:
         )
     )
 
-    import i18n
 
     if report.get("auto_watched"):
         console.print(

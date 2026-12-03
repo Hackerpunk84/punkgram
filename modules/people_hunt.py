@@ -59,6 +59,7 @@ from client import _extract_invite_hash, resolve_entity
 from modules.channel_intel import AT_RE, extract_pivots_from_text
 from modules.members import _admin_meta, _role_of
 
+import i18n
 import ui
 
 console = Console()
@@ -1415,7 +1416,6 @@ def display_people_hunt(report: dict):
     )
 
     ch = report.get("channel") or {}
-    import i18n
 
     ui.report_begin(
         i18n.t("rpt_people"),
@@ -1434,7 +1434,6 @@ def display_people_hunt(report: dict):
         )
     )
 
-    import i18n
 
     print_legend_people()
     print_people_summary(report.get("people") or [])

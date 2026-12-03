@@ -276,6 +276,7 @@ async def investigate_known_target(
             steps.append("watchlist")
         except Exception as e:
             notes.append(f"members: {type(e).__name__}: {e}")
+            ui.err(notes[-1])
             # fall through to intel/people if empty
             if not members:
                 broadcast = True

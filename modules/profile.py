@@ -132,7 +132,6 @@ def display_profile(data: dict):
         )
     )
 
-    import i18n
 
     table = Table(title=f" {i18n.t('tbl_entity')}", box=box.ROUNDED, show_header=False)
     table.add_column(i18n.t("th_field"), style="bold cyan", width=20)

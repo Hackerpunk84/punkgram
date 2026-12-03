@@ -703,7 +703,6 @@ def display_fingerprint(fp: dict):
 
 def display_track_list(rows: list[dict]):
     ui.report_begin(i18n.t("rpt_track_list"), kind="track")
-    import i18n
 
     t = Table(title=i18n.t("tbl_fingerprints", n=len(rows)), box=box.ROUNDED)
     t.add_column(i18n.t("th_id"), style="cyan")
@@ -746,7 +745,6 @@ def display_resolve(result: dict):
         console.print(f"  {mark} {a.get('method')}  {a.get('error') or ''}")
     cands = result.get("candidates") or []
     if cands:
-        import i18n
 
         ct = Table(
             title=i18n.t("tbl_candidates"),

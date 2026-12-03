@@ -113,7 +113,6 @@ def display_members(target: str, members: list[dict], preview: int = 50):
         )
     )
 
-    import i18n
 
     # --- Staff table (always, even if empty with a note) ---
     staff_table = Table(

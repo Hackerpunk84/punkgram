@@ -23,6 +23,7 @@ from telethon.tl.functions.contacts import SearchRequest
 from telethon.tl.functions.messages import SearchGlobalRequest
 from telethon.tl.types import Channel, InputMessagesFilterEmpty
 
+import i18n
 import ui
 
 console = Console()
@@ -272,7 +273,6 @@ def list_packs_by_category() -> dict[str, dict[str, list[str]]]:
 
 def print_packs_catalog() -> None:
     """Pretty-print packs grouped by category (menu / CLI help)."""
-    import i18n
 
     table = Table(title=i18n.t("tbl_cyber_packs"), box=box.ROUNDED, expand=True)
     table.add_column(i18n.t("th_category"), style="bold magenta", no_wrap=True)
@@ -1059,7 +1059,6 @@ def display_cybercrime(report: dict):
     for n in report.get("notes") or []:
         console.print(f"[yellow]• {n}[/yellow]")
 
-    import i18n
 
     t = Table(title=i18n.t("tbl_cyber_channels"), box=box.ROUNDED)
     t.add_column("#", style="dim", width=4, justify="right")

@@ -71,7 +71,6 @@ def display_messages(target: str, messages: list[dict], preview: int = 30):
         )
     )
 
-    import i18n
 
     table = Table(
         title=f" {i18n.t('tbl_messages')} ({min(preview, len(messages))}/{len(messages)})",
