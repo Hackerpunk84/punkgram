@@ -54,6 +54,21 @@ Output tipico di 1/2: `output/cases/<slug>_<timestamp>/` con `manifest.json`, re
 3. Superficie sconosciuta → **2 Discover**
 4. Rintraccio → **3 Monitor** → pivot opzionale
 
+### Cartella caso (`output/cases/`)
+
+Ogni indagine **1** / **2** (e `chain` senza `--out-dir`) crea:
+
+```
+output/cases/<kind>_<slug>_<timestamp>/
+├── manifest.json      # target, passi, conteggi, path artefatti
+├── dossier.md         # riepilogo leggibile
+├── 01_profile.json …
+├── *_graph.html       # grafo interattivo (browser)
+└── media/             # eventuali foto EXIF
+```
+
+Menu **4 My cases** elenca i manifest e mostra i path grafo/dossier.
+
 ---
 
 ## Configurazione `.env`
