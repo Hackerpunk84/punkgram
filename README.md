@@ -6,7 +6,7 @@
 
 | | |
 |---|---|
-| **Version** | `v0.4.1-test` |
+| **Version** | `v0.4.2-test` |
 | **Author** | [@hackerpunk2019](https://github.com/hackerpunk2019) — PhD Curzi Fernando L. |
 | **Lab** | HackerPunk Lab |
 | **Blog** | [hackerpunk.it](https://hackerpunk.it) |
@@ -81,8 +81,9 @@ Guida completa (identità aggregate, confidenza, membership, fonti): **[`docs/US
 
 ### Identità aggregate — in una frase
 
-Su canali con lista membri nascosta PunkGram **non** scarica “tutti gli iscritti”: aggrega **piste** da più API (admin, peek invite, mention, forward, reaction…) in un’unica riga per `user_id`.  
-**ALTA** = priorità · **MEDIA** = lead · **BASSA** = da verificare · le **fonti** spiegano *come* li abbiamo trovati, non che siano staff.
+Su canali con lista membri nascosta PunkGram **non** scarica “tutti gli iscritti”: aggrega **piste** da più API (admin, **linked discussion**, peek invite, mention, forward, reaction…) in un’unica riga per `user_id`.  
+**ALTA** = priorità · **MEDIA** = lead · **BASSA** = da verificare · le **fonti** spiegano *come* li abbiamo trovati, non che siano staff.  
+Su FloodWait il client **abortisce/skip** (niente hang da sleep Telethon).
 
 ---
 
@@ -95,7 +96,7 @@ Su canali con lista membri nascosta PunkGram **non** scarica “tutti gli iscrit
 | `messages` | Download / filtro messaggi |
 | `media` | Download media + EXIF / GPS |
 | `channel-intel` | Pivot broadcast: linked chat, bot, firme, dialog correlati |
-| `people-hunt` | Path API alternate (reactions, forwards, peek, GetParticipant) |
+| `people-hunt` | Path API alternate (linked discussion, reactions, forwards, peek, GetParticipant) |
 | `cybercrime` | Discovery canali threat-intel (keyword packs) |
 | `chain` | Catena automatica → dossier + grafo (+ case folder) |
 | `watchlist` | Operator watchlist — `list` / `add` / **`hunt`** |
@@ -340,6 +341,7 @@ punkgram/
 | `v0.3.0-test` | Cybercrime discovery + channel fingerprints |
 | `v0.4.0-test` | CHAIN + watchlist hunt + menu pipeline strutturale |
 | `v0.4.1-test` | **Indagini guidate**, case folder, grafo HTML, Sherlock pivot, report UX |
+| `v0.4.2-test` | FloodWait abort, linked→people merge, unicode title fold |
 | (repo) | Owner GitHub: **hackerpunk2019/punkgram** — vedi [`CHANGELOG.md`](CHANGELOG.md) |
 
 ---

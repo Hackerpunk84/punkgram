@@ -72,8 +72,8 @@ INVITE_PEEK_WARNING = (
     "con una seconda sessione Telethon non joinata."
 )
 
-# Short alphabet probe — enough to detect if search enum works without flooding
-SEARCH_CHARS = list("abcdefghijklmnopqrstuvwxyz0123456789_")
+# Short alphabet probe — keep small to avoid GetParticipants FloodWait storms
+SEARCH_CHARS = list("aeioubcdmn012_")
 
 
 def _user_row(user: User, *, source: str, role: str | None = None, participant=None) -> dict:
@@ -118,6 +118,11 @@ def _merge_person(store: dict[int, dict], row: dict) -> None:
             cur[k] = row[k]
     for k in ("is_bot", "verified", "scam", "fake"):
         cur[k] = bool(cur.get(k) or row.get(k))
+    if row.get("membership") and (
+        not cur.get("membership")
+        or row.get("membership") == "confirmed"
+    ):
+        cur["membership"] = row["membership"]
 
 
 async def _safe_participants(
@@ -158,8 +163,7 @@ async def _safe_participants(
     except ChatAdminRequiredError:
         return [], "ChatAdminRequiredError — lista non esposta"
     except FloodWaitError as e:
-        await asyncio.sleep(e.seconds)
-        return [], f"FloodWaitError({e.seconds}s)"
+        return [], f"FloodWaitError({e.seconds}s) — aborted"
     except Exception as e:
         return [], f"{type(e).__name__}: {e}"
 
@@ -268,9 +272,13 @@ async def hunt_alphabet_search(
             out["stopped"] = True
             break
         except FloodWaitError as e:
-            console.print(f"[yellow] FloodWait {e.seconds}s su search '{ch}'[/yellow]")
-            await asyncio.sleep(e.seconds)
-            continue
+            console.print(
+                f"[yellow] FloodWait {e.seconds}s su alphabet '{ch}' — "
+                f"stop alphabet (niente sleep-loop).[/yellow]"
+            )
+            out["error"] = f"FloodWaitError({e.seconds}s) — alphabet aborted"
+            out["stopped"] = True
+            break
         except Exception as e:
             out["error"] = f"{type(e).__name__}: {e}"
             out["stopped"] = True
@@ -301,12 +309,10 @@ async def hunt_contacts_search(client: TelegramClient, query: str, *, limit: int
     try:
         res = await client(SearchRequest(q=query.strip()[:100], limit=limit))
     except FloodWaitError as e:
-        wait = min(int(e.seconds), 15)
         console.print(
-            f"[yellow] FloodWait {e.seconds}s on contacts.Search('{query}') — sleep {wait}s[/yellow]"
+            f"[yellow] FloodWait {e.seconds}s on contacts.Search('{query}') — skip[/yellow]"
         )
-        await asyncio.sleep(wait)
-        out["error"] = f"FloodWaitError({e.seconds}s)"
+        out["error"] = f"FloodWaitError({e.seconds}s) — aborted"
         return out
     except Exception as e:
         out["error"] = f"{type(e).__name__}: {e}"
@@ -388,7 +394,9 @@ async def _resolve_username_resilient(
             row = _user_row(exact, source=f"{source}+contacts_fallback")
             return row
     except FloodWaitError as e:
-        await asyncio.sleep(min(int(e.seconds), 10))
+        console.print(
+            f"[dim] contacts.Search @{uname} FloodWait {e.seconds}s — skip[/dim]"
+        )
     except Exception:
         pass
     return None
@@ -480,9 +488,9 @@ async def hunt_mentions_from_channel(
                 out["resolved"].append(_user_row(ent, source="mention_id"))
         except FloodWaitError as e:
             out["errors"].append(
-                {"user_id": uid, "error": f"FloodWaitError({e.seconds}s)"}
+                {"user_id": uid, "error": f"FloodWaitError({e.seconds}s) — aborted"}
             )
-            await asyncio.sleep(min(int(e.seconds), 10))
+            break
         except Exception as e:
             out["errors"].append({"user_id": uid, "error": f"{type(e).__name__}: {e}"})
         await asyncio.sleep(0.12)
@@ -676,9 +684,8 @@ async def hunt_reactions(
                     break
                 await asyncio.sleep(0.2)
         except FloodWaitError as e:
-            wait = min(int(e.seconds), 15)
-            out["errors"].append(f"msg={msg.id} FloodWait {e.seconds}s")
-            await asyncio.sleep(wait)
+            out["errors"].append(f"msg={msg.id} FloodWait {e.seconds}s — aborted")
+            break
         except Exception as e:
             out["errors"].append(f"msg={msg.id} {type(e).__name__}: {e}")
         await asyncio.sleep(0.15)
@@ -747,7 +754,8 @@ async def hunt_forwards(
                     f"msg={msg.id} hidden forward name={from_name!r}"
                 )
         except FloodWaitError as e:
-            await asyncio.sleep(min(int(e.seconds), 12))
+            out["errors"].append(f"msg={msg.id} FloodWait {e.seconds}s — aborted")
+            break
         except Exception as e:
             out["errors"].append(f"msg={msg.id} {type(e).__name__}: {e}")
         await asyncio.sleep(0.05)
@@ -901,7 +909,8 @@ async def hunt_homonym_and_replies(
                     }
                 )
         except FloodWaitError as e:
-            await asyncio.sleep(min(int(e.seconds), 12))
+            out["errors"].append(f"homonym q={q}: FloodWait {e.seconds}s — aborted")
+            break
         except Exception as e:
             out["errors"].append(f"homonym q={q}: {type(e).__name__}: {e}")
         await asyncio.sleep(0.3)
@@ -934,8 +943,8 @@ async def hunt_homonym_and_replies(
                         store, _user_row(u, source=f"replies:msg{msg.id}")
                     )
         except FloodWaitError as e:
-            out["errors"].append(f"replies msg={msg.id} FloodWait {e.seconds}s")
-            await asyncio.sleep(min(int(e.seconds), 12))
+            out["errors"].append(f"replies msg={msg.id} FloodWait {e.seconds}s — aborted")
+            break
         except Exception as e:
             out["errors"].append(f"replies msg={msg.id} {type(e).__name__}: {e}")
         await asyncio.sleep(0.2)
@@ -994,6 +1003,7 @@ async def gather_people_hunt(
         "invite_peek_advanced": {},
         "admins_bots": {},
         "alphabet_search": {},
+        "linked_discussion": {},
         "contacts_searches": [],
         "mentions": {},
         "reactions": {},
@@ -1100,6 +1110,57 @@ async def gather_people_hunt(
     store: dict[int, dict] = {}
     for row in peek_people:
         _merge_person(store, row)
+
+    # 2b) Linked discussion → merge members/staff into people (broadcast gold path)
+    linked_id = report["channel"].get("linked_chat_id") if isinstance(report.get("channel"), dict) else None
+    if linked_id and isinstance(entity, Channel):
+        ui.progress("[2b/10] Linked discussion → merge identities…")
+        try:
+            from modules.channel_intel import _try_linked_members
+
+            linked_ent = await client.get_entity(linked_id)
+            linked_rep = await _try_linked_members(client, linked_ent, max_members=80)
+            report["linked_discussion"] = linked_rep
+            n_linked = 0
+            for m in linked_rep.get("members") or []:
+                if not m.get("id"):
+                    continue
+                role = m.get("role") or "member"
+                row = {
+                    "id": m["id"],
+                    "username": m.get("username"),
+                    "first_name": m.get("first_name") or "",
+                    "last_name": m.get("last_name") or "",
+                    "is_bot": bool(m.get("is_bot")),
+                    "role": role if role in ("creator", "admin", "bot", "user", "member") else "user",
+                    "source": "linked_discussion",
+                    "membership": "confirmed"
+                    if role in ("creator", "admin", "member")
+                    else None,
+                }
+                if row["is_bot"]:
+                    row["role"] = "bot"
+                _merge_person(store, row)
+                n_linked += 1
+            report["api_status"]["linked_discussion"] = f"ok:{n_linked}"
+            if n_linked:
+                report["notes"].append(
+                    f"Linked discussion → {n_linked} identità merge in people "
+                    f"({linked_rep.get('title') or linked_id})."
+                )
+        except FloodWaitError as e:
+            report["api_status"]["linked_discussion"] = f"FloodWait {e.seconds}s — aborted"
+            report["notes"].append(
+                f"Linked discussion skip: FloodWait {e.seconds}s (no sleep-loop)."
+            )
+            console.print(
+                f"[yellow] FloodWait {e.seconds}s su linked discussion — skip[/yellow]"
+            )
+        except Exception as e:
+            report["api_status"]["linked_discussion"] = f"{type(e).__name__}: {e}"
+            report["notes"].append(f"Linked discussion fallita: {type(e).__name__}: {e}")
+    else:
+        report["api_status"]["linked_discussion"] = "none"
 
     # 3) Admins + bots filters
     ui.progress("[3/10] Admins + Bots filters…")

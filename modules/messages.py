@@ -188,8 +188,10 @@ async def scrape_messages(
                 progress.update(task, completed=count)
                 await asyncio.sleep(0.08)
         except FloodWaitError as e:
-            console.print(f"[yellow] Rate limited. Waiting {e.seconds}s...[/yellow]")
-            await asyncio.sleep(e.seconds)
+            console.print(
+                f"[yellow] FloodWait {e.seconds}s su messages — stop "
+                f"(raccolti {len(messages)}; no sleep-loop).[/yellow]"
+            )
 
     ui.progress(f"Collected {len(messages)} messages from {target}")
     return messages

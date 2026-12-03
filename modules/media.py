@@ -278,17 +278,13 @@ async def download_media_from_messages(
             skipped.append({"message_id": mid, "reason": "timeout", "label": label})
             continue
         except FloodWaitError as e:
-            console.print(f"[yellow] Rate limited. Waiting {e.seconds}s...[/yellow]")
-            await asyncio.sleep(e.seconds)
-            try:
-                path = await asyncio.wait_for(
-                    client.download_media(raw, file=output_dir),
-                    timeout=file_timeout,
-                )
-            except Exception as e2:
-                console.print(f"[red] Download failed msg {mid}: {e2}[/red]")
-                skipped.append({"message_id": mid, "reason": str(e2), "label": label})
-                continue
+            console.print(
+                f"[yellow] FloodWait {e.seconds}s su download msg {mid} — skip[/yellow]"
+            )
+            skipped.append(
+                {"message_id": mid, "reason": f"FloodWait:{e.seconds}s", "label": label}
+            )
+            continue
         except Exception as e:
             console.print(f"[red] Download failed msg {mid}: {e}[/red]")
             skipped.append({"message_id": mid, "reason": str(e), "label": label})

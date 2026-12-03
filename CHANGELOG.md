@@ -5,6 +5,14 @@ Author: [@hackerpunk2019](https://github.com/hackerpunk2019) — PhD Curzi Ferna
 
 Formato: più recente in alto.
 
+## v0.4.2-test — 2026-12-04
+
+- **FloodWait abort**: `flood_sleep_threshold=0` — niente sleep-loop silenziosi su GetParticipants / hunt; skip e continua
+- **Linked discussion → people-hunt**: merge membri/staff del gruppo discussion in identità aggregate (fonte `linked_discussion`, confidenza ALTA se membership confermata)
+- **Unicode title fold**: `ascii_fold_title` + resolve dialog (titoli stilizzati tipo SILENT TRACE / lookalike)
+- Alphabet search ridotta (meno storm GetParticipants)
+- Docs + `requirements.txt` allineati al venv
+
 ## v0.4.1-test — 2026-12-03
 
 - Menu **6 Guides** + `punkgram.py guides` — playbook in-tool su come procedere

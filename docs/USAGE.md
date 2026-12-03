@@ -1,6 +1,6 @@
 # PunkGram — Guida d’uso
 
-**Versione:** `v0.4.1-test` — indagini guidate · cases · grafo HTML · Sherlock pivot.  
+**Versione:** `v0.4.2-test` — flood-safe · linked merge · unicode resolve.  
 **Repo:** [github.com/hackerpunk2019/punkgram](https://github.com/hackerpunk2019/punkgram) · **Author:** [@hackerpunk2019](https://github.com/hackerpunk2019)  
 **Changelog:** [`../CHANGELOG.md`](../CHANGELOG.md)
 
@@ -139,8 +139,10 @@ Quindi: **piste collegate al canale**, non un roster completo. Non tutti sono st
 | Livello | Significato | Cosa fare |
 |---------|-------------|-----------|
 | **ALTA** | Admin/creator **oppure** membership **confermata** nel canale | Priorità: watchlist, profile, track |
-| **MEDIA** | Pista utile: mention, peek invite, forward, reaction, GetParticipant | Lead da sviluppare (non prova piena da sola) |
+| **MEDIA** | Pista utile: mention, peek invite, forward, reaction, GetParticipant, linked discussion (senza ruolo staff) | Lead da sviluppare (non prova piena da sola) |
 | **BASSA** | Legame debole (search per brand / omonimi) | Verificare prima di agire — spesso rumore |
+
+Su broadcast con **gruppo discussion collegato**, i membri scrapeati da lì entrano come fonte `linked_discussion` e, se membership confermata, salgono a **ALTA**.
 
 Regola pratica: **parti dalle ALTE / confermati**. Le BASSE restano in fondo finché non le confermi.
 
@@ -160,6 +162,7 @@ Le **fonti** dicono *come* abbiamo trovato la persona — **non** equivalgono a 
 | Fonte (tipica) | In parole semplici |
 |----------------|--------------------|
 | listed as admin/owner | Staff esposto dall’API |
+| linked discussion / dal gruppo discussion | Roster (o staff) del megagroup collegato al broadcast |
 | invite preview | Visto nello sample anteprima *prima* di entrare |
 | mentioned in posts/about | Citato nei contenuti del canale |
 | forward / reaction | Origine di un inoltro o ha reagito a un post |
@@ -353,11 +356,14 @@ python punkgram.py channel-intel -t @canale --linked-members 100 -o output/intel
 
 ### 6 — `people-hunt`
 
-Path API alternate su canali broadcast / NoName-style.
+Path API alternate su canali broadcast / NoName-style. Su broadcast con discussion collegata, lo step **2b** merge i membri del linked group nelle identità aggregate (spesso la fonte più ricca).
 
 ```bash
 python punkgram.py people-hunt -t 'https://t.me/+HASH' --join-invite --save
 python punkgram.py people-hunt -t @canale -l 150 --no-alphabet --no-enrich -o output/people.json
+
+# Titolo unicode / dialog (fold ASCII + match dialog)
+python punkgram.py people-hunt -t 'SILENT TRACE' --no-advanced --save
 
 # Advanced: reactions + forwards + homonym/replies + invite peek 2ª sessione
 python punkgram.py people-hunt -t 'NoName057(16)🇷🇺' \
@@ -368,7 +374,7 @@ python punkgram.py people-hunt -t 'NoName057(16)🇷🇺' \
 
 | Flag | Default | Descrizione |
 |------|---------|-------------|
-| `-t`, `--target` | (prompt) | Target |
+| `-t`, `--target` | (prompt) | Target (`@`, invite, titolo — anche unicode — o id) |
 | `--join-invite` | off | Join invite |
 | `-l`, `--limit` | `150` | Post da scansionare |
 | `--no-alphabet` | off | Salta alphabet search |
@@ -382,6 +388,8 @@ python punkgram.py people-hunt -t 'NoName057(16)🇷🇺' \
 
 > **Invite peek:** lo sample members appare **solo** se l’account **non** è ancora nel canale.  
 > Opzioni: (1) `--peek-session` con un **nuovo account** non joinato, oppure (2) **esci dal canale** su questo account e rilancia con `t.me/+HASH` prima di rientrare.
+>
+> **FloodWait:** Telethon non dorme in loop (`flood_sleep_threshold=0`). Su rate-limit people-hunt/members **skip** lo step e proseguono con i dati già raccolti.
 
 ---
 
@@ -670,9 +678,12 @@ python punkgram.py watchlist hunt -t @MarquisChannel --pack fraud --save
 | Scenario | Cosa succede |
 |----------|----------------|
 | Megagroup con members visibili | `members` enumera admin + iscritti |
-| Broadcast + `can_view_participants=False` | `GetParticipants` → `ChatAdminRequired` → usa people-hunt |
+| Broadcast + `can_view_participants=False` | `GetParticipants` → `ChatAdminRequired` → usa people-hunt (+ linked discussion se presente) |
+| Broadcast con linked megagroup | people-hunt merge roster discussion → fonte `linked_discussion` |
+| FloodWait su GetParticipants / search | abort/skip dello step (niente hang 14–30s in loop) |
 | Già membro via invite | `CheckChatInvite` non dà più lo sample |
-| Username pubblico rimosso | resolve via titolo dialog / invite / `track resolve` |
+| Username pubblico rimosso | resolve via titolo dialog (anche unicode-fold) / invite / `track resolve` |
+| Titolo stilizzato (SILENT TRACE, lookalike) | `ascii_fold_title` + match dialog title |
 | Telefono / GPS | quasi sempre privacy-hidden / EXIF strip — non aspettarti anagrafica |
 | Keyword narcotici “classiche” | search pubblica spesso **0 hit** (soppressione TG) |
 | `SearchPosts` senza Premium | saltato; restano contacts + SearchGlobal |

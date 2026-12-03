@@ -333,6 +333,8 @@ def get_client() -> TelegramClient:
         connection_retries=5,
         retry_delay=2,
         request_retries=3,
+        # Raise FloodWait immediately — callers abort/skip (no silent 14s sleep loops).
+        flood_sleep_threshold=0,
     )
 
 
@@ -383,6 +385,59 @@ async def start_client(client: TelegramClient) -> TelegramClient:
     ) from last_err
 
 
+# Lookalike / stylized letters → ASCII (Cherokee, Greek, etc. used in channel titles)
+_TITLE_FOLD_MAP = str.maketrans(
+    {
+        "Ꮪ": "S",
+        "Ꮖ": "I",
+        "Ꮮ": "L",
+        "Ꭼ": "E",
+        "Ν": "N",
+        "Ꭲ": "T",
+        "Ꭱ": "R",
+        "Ꭺ": "A",
+        "Ꮯ": "C",
+        "Ꭰ": "D",
+        "Ο": "O",
+        "ο": "o",
+        "Α": "A",
+        "Ε": "E",
+        "Ι": "I",
+        "Κ": "K",
+        "Μ": "M",
+        "Ρ": "P",
+        "Τ": "T",
+        "Χ": "X",
+        "Ѕ": "S",
+        "І": "I",
+        "А": "A",
+        "В": "B",
+        "Е": "E",
+        "К": "K",
+        "М": "M",
+        "Н": "H",
+        "О": "O",
+        "Р": "P",
+        "С": "C",
+        "Т": "T",
+        "Х": "X",
+    }
+)
+
+
+def ascii_fold_title(text: str) -> str:
+    """Fold stylized unicode titles toward ASCII for search/resolve candidates."""
+    if not text:
+        return ""
+    folded = text.translate(_TITLE_FOLD_MAP)
+    # Keep letters/digits/spaces/underscore
+    folded = re.sub(r"[^\w\s]+", " ", folded, flags=re.UNICODE)
+    folded = re.sub(r"\s+", " ", folded).strip()
+    # Drop leftover non-ASCII letters
+    folded = "".join(ch if ord(ch) < 128 else " " for ch in folded)
+    return re.sub(r"\s+", " ", folded).strip()
+
+
 def normalize_target(target: str) -> list[str]:
     """Build candidate identifiers from user input (username, link, title)."""
     raw = (target or "").strip().strip('"').strip("'")
@@ -430,6 +485,15 @@ def normalize_target(target: str) -> list[str]:
             add(f"@{stripped}")
             add(stripped.lower())
             add(f"@{stripped.lower()}")
+        # Unicode-stylized titles → ASCII fold (SILENT TRACE, etc.)
+        folded = ascii_fold_title(raw)
+        if folded and folded.lower() != raw.lower():
+            add(folded)
+            compact = re.sub(r"[^A-Za-z0-9_]", "", folded)
+            if compact and len(compact) >= 4:
+                add(compact)
+                add(f"@{compact}")
+                add(compact.lower())
 
     return candidates
 
@@ -541,6 +605,7 @@ async def resolve_entity(client: TelegramClient, target: str | int, *, join_invi
     # Fallback: match by dialog title among chats already visible to the account.
     # Prefer exact title; substring only if unique (avoids NoName057(16) → wrong flag variant).
     needle = target.strip().strip('"').strip("'").lower()
+    needle_fold = ascii_fold_title(target).lower()
     exact = []
     partial = []
     async for dialog in client.iter_dialogs():
@@ -548,9 +613,12 @@ async def resolve_entity(client: TelegramClient, target: str | int, *, join_invi
         if not title:
             continue
         tl = title.lower()
-        if tl == needle:
+        tf = ascii_fold_title(title).lower()
+        if tl == needle or (needle_fold and tf == needle_fold):
             exact.append((title, dialog.entity))
-        elif needle in tl or tl in needle:
+        elif needle in tl or tl in needle or (
+            needle_fold and len(needle_fold) >= 5 and (needle_fold in tf or tf in needle_fold)
+        ):
             partial.append((title, dialog.entity))
 
     if exact:

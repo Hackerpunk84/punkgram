@@ -44,6 +44,8 @@ Audit date: 2026-11-30. Repos reviewed:
 **Done (v0.4+):** Sherlock username pivot (`punkgram.py pivot`) — extract from DB/JSON → Sherlock batch → JSON/CSV (Hackers-Arise style).
 
 **Done (v0.4.1):** Guided investigation menu + `output/cases/` manifests + HTML channel↔user graph + plain-language report legends.
+
+**Done (v0.4.2):** FloodWait abort (no silent Telethon sleep loops); people-hunt merges linked discussion roster; unicode title fold for resolve.
 2. **`monitor`** — live NewMessage handler + keyword alert (TOT). Catch operator reappearance in real time.
 3. **Forwards edgelist export** — CSV `source_chat,target_chat,count` for Gephi (Telepathy). Amplifies cluster mapping (BlgFat / Marquis).
 4. **Dialog export CSV** — inventory of joined chats for session OPSEC / second-account sync (Telepathy `-e`).

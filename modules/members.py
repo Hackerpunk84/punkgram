@@ -224,9 +224,11 @@ async def _fetch_participants(
             )
             break
         except FloodWaitError as e:
-            console.print(f"[yellow] Rate limited. Waiting {e.seconds}s...[/yellow]")
-            await asyncio.sleep(e.seconds)
-            continue
+            console.print(
+                f"[yellow] FloodWait {e.seconds}s su {label} — "
+                f"stop (niente sleep-loop; raccolti {len(found)}).[/yellow]"
+            )
+            break
 
         if not result.users:
             break
@@ -327,9 +329,11 @@ async def scrape_members(
                 )
                 break
             except FloodWaitError as e:
-                console.print(f"[yellow] Rate limited. Waiting {e.seconds}s...[/yellow]")
-                await asyncio.sleep(e.seconds)
-                continue
+                console.print(
+                    f"[yellow] FloodWait {e.seconds}s su members — "
+                    f"stop scrape (raccolti {len(by_id)}; ripeti più tardi).[/yellow]"
+                )
+                break
 
             if not result.users:
                 break

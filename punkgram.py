@@ -2,7 +2,7 @@
 """
 PunkGram — HackerPunk Telegram OSINT Toolkit
 ============================================
-Version : 0.4.1-test (guided investigations · cases · sherlock pivot)
+Version : 0.4.2-test (flood-safe · linked merge · unicode resolve)
 Author  : @hackerpunk2019 — PhD Curzi Fernando L.
 Lab     : HackerPunk Lab
 
@@ -97,7 +97,7 @@ def resolve_target(target: str | None) -> str:
 )
 @click.pass_context
 def cli(ctx):
-    """PunkGram v0.4.1-test — HackerPunk Telegram OSINT Toolkit.
+    """PunkGram v0.4.2-test — HackerPunk Telegram OSINT Toolkit.
 
     \b
     Avvio semplice:  python punkgram.py

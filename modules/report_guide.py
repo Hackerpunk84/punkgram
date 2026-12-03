@@ -28,6 +28,7 @@ SOURCE_KEYS = {
     "replies": "src_replies",
     "pivot": "src_pivot",
     "members": "src_members",
+    "linked_discussion": "src_linked",
 }
 
 
@@ -57,6 +58,11 @@ def confidence_of(person: dict) -> str:
     sources = _source_tokens(person)
     if role in ("creator", "admin") or memb == "confirmed":
         return "high"
+    if "linked_discussion" in sources:
+        # Linked megagroup roster is a strong path on broadcast channels
+        if role in ("creator", "admin", "member") or memb == "confirmed":
+            return "high"
+        return "medium"
     if sources & {
         "mention",
         "mention_id",
@@ -67,6 +73,7 @@ def confidence_of(person: dict) -> str:
         "get_participant",
         "admins_filter",
         "bots_filter",
+        "linked_discussion",
     }:
         return "medium"
     return "low"

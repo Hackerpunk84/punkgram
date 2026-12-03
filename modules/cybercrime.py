@@ -609,12 +609,10 @@ async def search_contacts(
     try:
         res = await client(SearchRequest(q=query[:100], limit=limit))
     except FloodWaitError as e:
-        wait = min(int(e.seconds), 20)
         console.print(
             f"[yellow] FloodWait {e.seconds}s on contacts.Search('{query}') "
-            f"— sleep {wait}s[/yellow]"
+            f"— skip[/yellow]"
         )
-        await asyncio.sleep(wait)
         return []
     except Exception as e:
         console.print(f"[red] contacts.Search error: {type(e).__name__}: {e}[/red]")
@@ -649,12 +647,10 @@ async def search_global(
             )
         )
     except FloodWaitError as e:
-        wait = min(int(e.seconds), 20)
         console.print(
             f"[yellow] FloodWait {e.seconds}s on SearchGlobal('{query}') "
-            f"— sleep {wait}s[/yellow]"
+            f"— skip[/yellow]"
         )
-        await asyncio.sleep(wait)
         return []
     except Exception as e:
         console.print(f"[red] SearchGlobal error: {type(e).__name__}: {e}[/red]")

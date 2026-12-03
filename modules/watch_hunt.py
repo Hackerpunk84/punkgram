@@ -242,7 +242,10 @@ async def _search_member_usernames(
         except ChatAdminRequiredError:
             break
         except FloodWaitError as e:
-            await asyncio.sleep(min(int(getattr(e, "seconds", 5)), 30))
+            console.print(
+                f"[yellow] FloodWait {e.seconds}s su ParticipantsSearch — stop[/yellow]"
+            )
+            break
         except Exception:
             pass
         await asyncio.sleep(0.25)
@@ -447,7 +450,10 @@ async def _global_username_hunt(
                     }
                 )
         except FloodWaitError as e:
-            await asyncio.sleep(min(int(getattr(e, "seconds", 5)), 30))
+            console.print(
+                f"[yellow] FloodWait {getattr(e, 'seconds', '?')}s su search_global — skip[/yellow]"
+            )
+            break
         except Exception:
             pass
         await asyncio.sleep(0.4)
@@ -941,9 +947,11 @@ async def hunt_watchlist(
                     report["new_sightings"].append(hit)
 
         except FloodWaitError as e:
-            wait = min(int(getattr(e, "seconds", 5)), 45)
-            scan_row["errors"].append(f"FloodWait {wait}s")
-            await asyncio.sleep(wait)
+            wait = int(getattr(e, "seconds", 0) or 0)
+            scan_row["errors"].append(f"FloodWait {wait}s — aborted")
+            console.print(
+                f"[yellow] FloodWait {wait}s su channel scan — skip (no sleep)[/yellow]"
+            )
         except Exception as e:
             scan_row["errors"].append(f"{type(e).__name__}: {e}")
         report["scanned"].append(scan_row)

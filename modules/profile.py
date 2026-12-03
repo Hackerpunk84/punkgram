@@ -45,9 +45,10 @@ async def lookup_target(client: TelegramClient, target: str, join_invite: bool =
         console.print(f"[red] '{target}' does not exist / non risolvibile.[/red]")
         return {}
     except FloodWaitError as e:
-        console.print(f"[yellow] Rate limited. Waiting {e.seconds}s...[/yellow]")
-        await asyncio.sleep(e.seconds)
-        return await lookup_target(client, target, join_invite=join_invite)
+        console.print(
+            f"[yellow] FloodWait {e.seconds}s su resolve — abort (no sleep)[/yellow]"
+        )
+        return {}
 
     result = {
         "queried_target": target,

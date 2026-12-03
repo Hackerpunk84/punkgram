@@ -57,7 +57,7 @@ async def enrich_about(client: TelegramClient, chat: Channel) -> str:
         about = getattr(getattr(full, "full_chat", None), "about", None) or ""
         return str(about)
     except FloodWaitError as e:
-        await asyncio.sleep(min(e.seconds, 15))
+        console.print(f"[dim] FloodWait {e.seconds}s on GetFullChannel — skip about[/dim]")
         return ""
     except Exception:
         return ""
@@ -157,8 +157,9 @@ async def search_posts(
         _SEARCH_POSTS_STATE = "no_premium"
         return []
     except FloodWaitError as e:
-        console.print(f"[yellow] FloodWait {e.seconds}s on SearchPosts('{query}')[/yellow]")
-        await asyncio.sleep(min(e.seconds, 30))
+        console.print(
+            f"[yellow] FloodWait {e.seconds}s on SearchPosts('{query}') — skip[/yellow]"
+        )
         return []
     except Exception as e:
         # Some clients raise RPCError with premium wording instead of typed error
@@ -209,11 +210,9 @@ async def search_hashtag_global(
             )
         )
     except FloodWaitError as e:
-        wait = min(int(e.seconds), 15)
         console.print(
-            f"[yellow] FloodWait {e.seconds}s on hashtag '{q}' — sleep {wait}s[/yellow]"
+            f"[yellow] FloodWait {e.seconds}s on hashtag '{q}' — skip[/yellow]"
         )
-        await asyncio.sleep(wait)
         return []
     except Exception as e:
         console.print(f"[red] hashtag search error: {type(e).__name__}: {e}[/red]")
@@ -373,7 +372,9 @@ async def probe_username_stems(
                 )
             await asyncio.sleep(0.15)
         except FloodWaitError as e:
-            await asyncio.sleep(min(int(e.seconds), 10))
+            console.print(
+                f"[yellow] FloodWait {e.seconds}s on username.probe — abort[/yellow]"
+            )
             break
         except Exception:
             continue
@@ -490,7 +491,10 @@ async def resolve_web_usernames(
                 hits.append(row)
             await asyncio.sleep(0.25)
         except FloodWaitError as e:
-            await asyncio.sleep(min(e.seconds, 20))
+            console.print(
+                f"[yellow] FloodWait {e.seconds}s on web resolve — abort[/yellow]"
+            )
+            break
         except Exception:
             continue
     return hits
