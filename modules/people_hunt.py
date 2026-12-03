@@ -1415,8 +1415,10 @@ def display_people_hunt(report: dict):
     )
 
     ch = report.get("channel") or {}
+    import i18n
+
     ui.report_begin(
-        "PEOPLE-HUNT",
+        i18n.t("rpt_people"),
         subtitle=str(ch.get("title") or report.get("queried_target") or ""),
         kind="people",
     )

@@ -16,6 +16,7 @@ from rich.table import Table
 from rich.panel import Panel
 from rich import box
 
+import i18n
 import ui
 
 from client import resolve_entity
@@ -123,7 +124,7 @@ def display_profile(data: dict):
     if not data:
         return
 
-    ui.report_begin("PROFILE", subtitle=str(data.get("queried_target") or ""), kind="profile")
+    ui.report_begin(i18n.t("rpt_profile"), subtitle=str(data.get("queried_target") or ""), kind="profile")
     console.print(
         Panel(
             f"[bold cyan]Profile Lookup: {data.get('queried_target')}[/bold cyan]",

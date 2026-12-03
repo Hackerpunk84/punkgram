@@ -20,6 +20,7 @@ from telethon.tl.types import (
 )
 
 from client import resolve_entity
+import i18n
 import ui
 
 console = Console()
@@ -99,7 +100,7 @@ def display_members(target: str, members: list[dict], preview: int = 50):
     staff.sort(key=lambda m: (0 if m.get("role") == "creator" else 1, (m.get("username") or "")))
     regular = [m for m in members if m.get("role") not in ("creator", "admin")]
 
-    ui.report_begin("MEMBERS", subtitle=str(target), kind="members")
+    ui.report_begin(i18n.t("rpt_members"), subtitle=str(target), kind="members")
     console.print(
         Panel(
             f"[bold cyan]Members Report: {target}[/bold cyan]\n"

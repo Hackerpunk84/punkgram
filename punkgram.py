@@ -82,7 +82,7 @@ def save_options():
 def resolve_target(target: str | None) -> str:
     if target:
         return target.strip()
-    ui.section("Target", i18n.t("insert_subject"))
+    ui.section(i18n.t("act_target"), i18n.t("insert_subject"))
     return ui.prompt_target()
 
 
@@ -186,7 +186,7 @@ async def _run_test_connection():
     from client import get_run_session_info, cleanup_orphan_run_sessions
 
     ui.banner()
-    ui.section("TEST CONNESSIONE", "Verifica sessione Telethon / account")
+    ui.section(i18n.t("act_test_conn"), i18n.t("test_conn_sub"))
     await utils.init_db()
     n = cleanup_orphan_run_sessions()
     if n:
@@ -344,7 +344,7 @@ def _menu_monitor_operators():
     from modules.research_guide import print_playbook
 
     ph = ui.PLACEHOLDERS()
-    ui.section("MONITOR", i18n.t("monitor_sub"))
+    ui.section(i18n.t("act_monitor"), i18n.t("monitor_sub"))
     print_playbook("monitor")
     ui.tip(ph["watch"])
     action = ui.prompt_str(
@@ -533,7 +533,7 @@ def _advanced_menu_loop() -> bool | None:
             from modules.cybercrime import KEYWORD_PACKS, print_packs_catalog
 
             ph = ui.PLACEHOLDERS()
-            ui.section("CYBERCRIME", i18n.t("cyber_sub"))
+            ui.section(i18n.t("act_cybercrime"), i18n.t("cyber_sub"))
             print_packs_catalog()
             ui.tip(ph["cybercrime"])
             ui.tip(i18n.t("cyber_packs", packs=", ".join(KEYWORD_PACKS.keys()) + ", all"))
@@ -571,7 +571,7 @@ def _advanced_menu_loop() -> bool | None:
         # --- 8 CHAIN ---
         if choice == "8":
             ph = ui.PLACEHOLDERS()
-            ui.section("CHAIN", i18n.t("chain_sub"))
+            ui.section(i18n.t("act_chain"), i18n.t("chain_sub"))
             ui.tip(ph["chain"])
             pack = ui.prompt_str(i18n.t("chain_pack"), default="fraud", show_default=True)
             single = ui.prompt_str(
@@ -609,7 +609,7 @@ def _advanced_menu_loop() -> bool | None:
         # --- 9 WATCHLIST ---
         if choice == "9":
             ph = ui.PLACEHOLDERS()
-            ui.section("WATCHLIST", i18n.t("watch_sub"))
+            ui.section(i18n.t("act_watchlist"), i18n.t("watch_sub"))
             ui.tip(ph["watch"])
             action = ui.prompt_str(
                 i18n.t("watch_action"),
@@ -732,7 +732,7 @@ def _advanced_menu_loop() -> bool | None:
         # --- 10 TRACK ---
         if choice == "10":
             ph = ui.PLACEHOLDERS()
-            ui.section("TRACK", i18n.t("track_sub"))
+            ui.section(i18n.t("act_track"), i18n.t("track_sub"))
             ui.tip(ph["track"])
             action = ui.prompt_str(
                 i18n.t("track_action"),
@@ -784,7 +784,7 @@ def _advanced_menu_loop() -> bool | None:
         # --- 15 PIVOT (Sherlock) ---
         if choice == "15":
             ph = ui.PLACEHOLDERS()
-            ui.section("PIVOT · SHERLOCK", i18n.t("pivot_sub"))
+            ui.section(i18n.t("act_pivot_sherlock"), i18n.t("pivot_sub"))
             ui.tip(ph["pivot"])
             mode = ui.prompt_str(
                 i18n.t("pivot_mode"),
@@ -855,12 +855,12 @@ def _advanced_menu_loop() -> bool | None:
             "6": ph["people"],
         }
         titles = {
-            "1": "PROFILE",
-            "2": "MEMBERS",
-            "3": "MESSAGES",
-            "4": "MEDIA",
-            "5": "CHANNEL-INTEL",
-            "6": "PEOPLE-HUNT",
+            "1": i18n.t("act_profile"),
+            "2": i18n.t("act_members"),
+            "3": i18n.t("act_messages"),
+            "4": i18n.t("act_media"),
+            "5": i18n.t("act_intel"),
+            "6": i18n.t("act_people"),
         }
 
         ui.section(titles[choice], i18n.t("enter_target"))
@@ -1003,7 +1003,7 @@ async def _run_profile(target, join_invite, output, force_save, no_save, db):
     from modules.profile import lookup_target, display_profile
 
     ui.banner()
-    ui.section("PROFILE", f"Target → {target}")
+    ui.section(i18n.t("act_profile"), f"Target → {target}")
     ui.tip(ui.PLACEHOLDERS()["profile"])
 
     await utils.init_db()
@@ -1045,10 +1045,7 @@ async def _run_members(
     from modules.members import scrape_members, display_members
 
     ui.banner()
-    ui.section(
-        "MEMBERS",
-        "Enumera iscritti/admin. Su canali broadcast la lista può essere nascosta.",
-    )
+    ui.section(i18n.t("act_members"), i18n.t("sec_members_sub"))
     ui.tip(ui.PLACEHOLDERS()["members"])
     ui.tip(f"Target → {target}  ·  max={max_members}")
 
@@ -1142,7 +1139,7 @@ async def _run_messages(
     from modules.messages import scrape_messages, display_messages, serializable_messages
 
     ui.banner()
-    ui.section("MESSAGES", f"Target → {target}  ·  limit={limit}")
+    ui.section(i18n.t("act_messages"), f"Target → {target}  ·  limit={limit}")
     ui.tip(ui.PLACEHOLDERS()["messages"])
 
     since_dt = datetime.fromisoformat(since) if since else None
@@ -1202,7 +1199,7 @@ async def _run_media(
 
     ui.banner()
     ui.section(
-        "MEDIA",
+        i18n.t("act_media"),
         f"Target → {target}  ·  max_files={limit}  ·  scan={scan_limit}  ·  "
         f"max_mb={max_mb}  ·  timeout={timeout_s}s",
     )
@@ -1253,10 +1250,7 @@ async def _run_channel_intel(
     from modules.channel_intel import gather_channel_intel, display_channel_intel
 
     ui.banner()
-    ui.section(
-        "CHANNEL-INTEL",
-        "Modulo avanzato per canali broadcast / members nascosti.",
-    )
+    ui.section(i18n.t("act_intel"), i18n.t("sec_intel_sub"))
     ui.tip(ui.PLACEHOLDERS()["intel"])
     ui.tip(f"Target → {target}")
 
@@ -1299,11 +1293,7 @@ async def _run_people_hunt(
     from modules.people_hunt import gather_people_hunt, display_people_hunt, INVITE_PEEK_WARNING
 
     ui.banner()
-    ui.section(
-        "PEOPLE-HUNT",
-        "Path API alternate (invite peek, reactions, forwards, homonym/replies, "
-        "contacts, mentions, GetParticipant).",
-    )
+    ui.section(i18n.t("act_people"), i18n.t("sec_people_sub"))
     ui.tip(ui.PLACEHOLDERS()["people"])
     ui.tip(f"Target → {target}")
     if advanced:
@@ -1355,7 +1345,7 @@ async def _run_cybercrime(
 
     ui.banner()
     ui.section(
-        "CYBERCRIME",
+        i18n.t("act_cybercrime"),
         f"pack={pack}  ·  max_queries={max_queries}  ·  fingerprint={fingerprint}  ·  "
         f"posts={use_posts} hashtag={use_hashtag} web={use_web} about={use_about}  ·  "
         f"deep={deep}",
@@ -1393,7 +1383,7 @@ async def _run_track_add(target, join_invite, labels, output, force_save, no_sav
     from modules.channel_track import build_fingerprint, save_fingerprint, display_fingerprint
 
     ui.banner()
-    ui.section("TRACK ADD", f"Target → {target}")
+    ui.section(i18n.t("act_track_add"), f"Target → {target}")
     await utils.init_db()
 
     async def work(client):
@@ -1424,7 +1414,7 @@ async def _run_track_list(label=None):
     )
 
     ui.banner()
-    ui.section("TRACK LIST", "Fingerprint in SQLite")
+    ui.section(i18n.t("act_track_list"), "Fingerprint in SQLite")
     await utils.init_db()
     # Always scrub cybersec-news FPs mislabeled as drugs/weapons by early cybercrime runs
     scrub = await purge_polluted_fingerprints()
@@ -1445,7 +1435,7 @@ async def _run_track_purge():
     from modules.channel_track import purge_polluted_fingerprints
 
     ui.banner()
-    ui.section("TRACK PURGE", "Rimuove FP spurii cybercrime→drugs")
+    ui.section(i18n.t("act_track_purge"), "Rimuove FP spurii cybercrime→drugs")
     await utils.init_db()
     scrub = await purge_polluted_fingerprints()
     removed = scrub.get("removed") or []
@@ -1472,7 +1462,7 @@ async def _run_track_resolve(channel_id: int):
     from modules.channel_track import resolve_tracked, display_resolve
 
     ui.banner()
-    ui.section("TRACK RESOLVE", f"Ri-trova channel_id={channel_id}")
+    ui.section(i18n.t("act_track_resolve"), f"Ri-trova channel_id={channel_id}")
     await utils.init_db()
 
     async def work(client):
@@ -1709,11 +1699,7 @@ async def _run_osint_chain(
     from modules.osint_chain import run_osint_chain
 
     ui.banner()
-    ui.section(
-        "OSINT CHAIN",
-        "cybercrime → members → people-hunt → intel → profile → media/GPS → dossier "
-        "(zero prompt)",
-    )
+    ui.section(i18n.t("sec_osint_chain"), i18n.t("sec_chain_zero"))
     ui.tip(
         "Phone hidden = atteso senza numero in rubrica. "
         "GPS solo se EXIF presente su foto (video/doc di solito no)."
@@ -1970,10 +1956,7 @@ async def _run_watch_hunt(
     from modules.watch_hunt import display_watch_hunt, hunt_watchlist
 
     ui.banner()
-    ui.section(
-        "WATCHLIST HUNT",
-        "common chats + soft megagroup + participant/msg probe",
-    )
+    ui.section(i18n.t("sec_watch_hunt"), i18n.t("monitor_sub"))
     await utils.init_db()
 
     async def work(client):
@@ -2180,7 +2163,7 @@ async def _run_pivot(
     )
 
     ui.banner()
-    ui.section("PIVOT", i18n.t("pivot_sub"))
+    ui.section(i18n.t("act_pivot"), i18n.t("pivot_sub"))
     ui.tip(i18n.t("howto_pivot"))
 
     await utils.init_db()

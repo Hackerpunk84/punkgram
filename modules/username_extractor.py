@@ -254,7 +254,7 @@ def export_usernames_txt(rows: list[dict], path: str | Path) -> Path:
 
 
 def display_extracted(rows: list[dict]) -> None:
-    ui.report_begin("USERNAME EXTRACTOR", subtitle=f"n={len(rows)}", kind="pivot")
+    ui.report_begin(i18n.t("rpt_usernames"), subtitle=f"n={len(rows)}", kind="pivot")
     if not rows:
         ui.warn(i18n.t("pivot_no_usernames"))
         ui.report_end()

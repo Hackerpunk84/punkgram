@@ -39,6 +39,7 @@ from telethon.tl.types import Channel, InputMessagesFilterEmpty
 
 from client import resolve_entity
 from utils import DB_PATH
+import i18n
 import ui
 
 console = Console()
@@ -680,7 +681,7 @@ async def _refresh_from_entity(client, ent, labels, *, source: str):
 
 
 def display_fingerprint(fp: dict):
-    ui.report_begin("TRACK · FINGERPRINT", subtitle=str(fp.get("title") or fp.get("channel_id") or ""), kind="track")
+    ui.report_begin(i18n.t("rpt_track_fp"), subtitle=str(fp.get("title") or fp.get("channel_id") or ""), kind="track")
     console.print(
         Panel(
             f"[bold cyan]Fingerprint[/bold cyan]  id={fp.get('channel_id')}\n"
@@ -701,7 +702,7 @@ def display_fingerprint(fp: dict):
 
 
 def display_track_list(rows: list[dict]):
-    ui.report_begin("TRACK · LIST", kind="track")
+    ui.report_begin(i18n.t("rpt_track_list"), kind="track")
     import i18n
 
     t = Table(title=i18n.t("tbl_fingerprints", n=len(rows)), box=box.ROUNDED)
@@ -727,7 +728,7 @@ def display_resolve(result: dict):
     color = {"found": "green", "probable": "yellow", "not_found": "red", "unknown": "red"}.get(
         st, "white"
     )
-    ui.report_begin("TRACK · RESOLVE", subtitle=str(st or ""), kind="track")
+    ui.report_begin(i18n.t("rpt_track_resolve"), subtitle=str(st or ""), kind="track")
     console.print(
         Panel(
             f"[{color}]status={st}[/{color}]  method={result.get('method')}\n"

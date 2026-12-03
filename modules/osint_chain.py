@@ -10,6 +10,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+import i18n
 import ui
 from client import resolve_entity
 from modules.channel_intel import gather_channel_intel
@@ -422,7 +423,7 @@ async def run_osint_chain(
     except Exception as e:
         ui.tip(f"graph export skipped: {type(e).__name__}: {e}")
 
-    ui.report_begin("OSINT CHAIN", kind="chain")
+    ui.report_begin(i18n.t("rpt_chain"), kind="chain")
     print(f"targets={len(report['entries'])} pack={pack}")
     for d in report["dossiers"]:
         print(

@@ -99,15 +99,15 @@ def banner():
     meta = Table.grid(padding=(0, 2))
     meta.add_column(style="bold white")
     meta.add_column(style="cyan")
-    meta.add_row("Tool", f"{TOOL_NAME}")
-    meta.add_row("Version", f"v{TOOL_VERSION}  ({TOOL_STAGE})")
-    meta.add_row("Tagline", TOOL_TAGLINE)
-    meta.add_row("Author", AUTHOR)
-    meta.add_row("Lab", LAB)
-    meta.add_row("Blog", BLOG_URL)
-    meta.add_row("GitHub", GITHUB_URL)
-    meta.add_row("Lang", i18n.get_lang().upper())
-    meta.add_row("Mode", i18n.t("mode_lab"))
+    meta.add_row(i18n.t("meta_tool"), f"{TOOL_NAME}")
+    meta.add_row(i18n.t("meta_version"), f"v{TOOL_VERSION}  ({TOOL_STAGE})")
+    meta.add_row(i18n.t("meta_tagline"), TOOL_TAGLINE)
+    meta.add_row(i18n.t("meta_author"), AUTHOR)
+    meta.add_row(i18n.t("meta_lab"), LAB)
+    meta.add_row(i18n.t("meta_blog"), BLOG_URL)
+    meta.add_row(i18n.t("meta_github"), GITHUB_URL)
+    meta.add_row(i18n.t("meta_lang"), i18n.get_lang().upper())
+    meta.add_row(i18n.t("meta_mode"), i18n.t("mode_lab"))
 
     console.print(
         Panel(
@@ -243,11 +243,11 @@ def report_begin(
         )
         console.print(f"[{_CASE_STYLE}]┌─ {link}[/{_CASE_STYLE}]")
 
-    head = f" REPORT{part_tag} "
+    badge = i18n.t("report_badge").rstrip() + f"{part_tag} "
     console.print(
         Rule(
             Text.assemble(
-                (head, "bold white on dark_green"),
+                (badge, "bold white on dark_green"),
                 (" ", ""),
                 (title, "bold green"),
             ),
@@ -325,7 +325,8 @@ def show_main_menu():
     def gap() -> None:
         table.add_row("", "", "[dim]········································[/dim]")
 
-    def row(num: str, name: str, desc_key: str, *, hot: bool = False) -> None:
+    def row(num: str, name_key: str, desc_key: str, *, hot: bool = False) -> None:
+        name = i18n.t(name_key)
         if hot:
             table.add_row(
                 f"[bold bright_green]{num}[/bold bright_green]",
@@ -336,15 +337,15 @@ def show_main_menu():
             table.add_row(num, name, i18n.t(desc_key))
 
     cat("cat_investigations", "cat_investigations_tip")
-    row("1", "KNOWN TARGET", "menu_inv_1", hot=True)
-    row("2", "DISCOVER", "menu_inv_2", hot=True)
-    row("3", "MONITOR", "menu_inv_3", hot=True)
-    row("4", "MY CASES", "menu_inv_4")
+    row("1", "act_known", "menu_inv_1", hot=True)
+    row("2", "act_discover", "menu_inv_2", hot=True)
+    row("3", "act_monitor", "menu_inv_3", hot=True)
+    row("4", "act_cases", "menu_inv_4")
     gap()
-    row("5", "ADVANCED", "menu_inv_5")
-    row("6", "GUIDES", "menu_inv_6", hot=True)
-    row("9", "SYSTEM", "menu_inv_9")
-    row("0", "EXIT", "menu_0")
+    row("5", "act_advanced", "menu_inv_5")
+    row("6", "act_guides", "menu_inv_6", hot=True)
+    row("9", "act_system", "menu_inv_9")
+    row("0", "act_exit", "menu_0")
     console.print(table)
 
     console.print(
@@ -385,27 +386,27 @@ def show_advanced_menu():
     def gap() -> None:
         table.add_row("", "", "[dim]········································[/dim]")
 
-    def row(num: str, name: str, desc_key: str) -> None:
-        table.add_row(num, name, i18n.t(desc_key))
+    def row(num: str, name_key: str, desc_key: str) -> None:
+        table.add_row(num, i18n.t(name_key), i18n.t(desc_key))
 
     cat("cat_lookup", "cat_lookup_tip")
-    row("1", "PROFILE", "menu_1")
-    row("2", "MEMBERS", "menu_2")
-    row("3", "MESSAGES", "menu_3")
-    row("4", "MEDIA", "menu_4")
+    row("1", "act_profile", "menu_1")
+    row("2", "act_members", "menu_2")
+    row("3", "act_messages", "menu_3")
+    row("4", "act_media", "menu_4")
     gap()
     cat("cat_intel", "cat_intel_tip")
-    row("5", "CHANNEL-INTEL", "menu_5")
-    row("6", "PEOPLE-HUNT", "menu_6")
+    row("5", "act_intel", "menu_5")
+    row("6", "act_people", "menu_6")
     gap()
     cat("cat_pipeline", "cat_pipeline_tip")
-    row("7", "CYBERCRIME", "menu_7")
-    row("8", "CHAIN", "menu_8")
-    row("9", "WATCHLIST", "menu_9")
-    row("10", "TRACK", "menu_10")
-    row("15", "PIVOT", "menu_15")
+    row("7", "act_cybercrime", "menu_7")
+    row("8", "act_chain", "menu_8")
+    row("9", "act_watchlist", "menu_9")
+    row("10", "act_track", "menu_10")
+    row("15", "act_pivot", "menu_15")
     gap()
-    row("0", "BACK", "menu_back")
+    row("0", "act_back", "menu_back")
     console.print(table)
 
 
@@ -414,11 +415,11 @@ def show_system_menu():
     table.add_column("#", style="bold cyan", justify="right", width=3, no_wrap=True)
     table.add_column(i18n.t("col_module"), style="bold white", min_width=14, no_wrap=True)
     table.add_column(i18n.t("col_desc"), style="white", ratio=1, overflow="fold")
-    table.add_row("11", "TEST", i18n.t("menu_11"))
-    table.add_row("12", "CONFIG", i18n.t("menu_12"))
-    table.add_row("13", "LANGUAGE", i18n.t("menu_13"))
-    table.add_row("14", "CREDITS", i18n.t("menu_14"))
-    table.add_row("0", "BACK", i18n.t("menu_back"))
+    table.add_row("11", i18n.t("act_test"), i18n.t("menu_11"))
+    table.add_row("12", i18n.t("act_config"), i18n.t("menu_12"))
+    table.add_row("13", i18n.t("act_language"), i18n.t("menu_13"))
+    table.add_row("14", i18n.t("act_credits"), i18n.t("menu_14"))
+    table.add_row("0", i18n.t("act_back"), i18n.t("menu_back"))
     console.print(table)
 
 

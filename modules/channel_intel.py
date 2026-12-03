@@ -388,7 +388,7 @@ def display_channel_intel(report: dict):
     ch = report.get("channel") or {}
     restr = report.get("restrictions") or {}
     ui.report_begin(
-        "CHANNEL-INTEL",
+        i18n.t("rpt_intel"),
         subtitle=str(ch.get("title") or report.get("queried_target") or ""),
         kind="intel",
     )

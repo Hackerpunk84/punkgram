@@ -82,7 +82,7 @@ def list_cases(limit: int = 30) -> list[dict]:
 
 
 def display_cases(rows: list[dict]) -> None:
-    ui.report_begin("CASES", subtitle=i18n.t("cases_sub"), kind="cases")
+    ui.report_begin(i18n.t("rpt_cases"), subtitle=i18n.t("cases_sub"), kind="cases")
     if not rows:
         ui.warn(i18n.t("cases_empty"))
         ui.report_end()

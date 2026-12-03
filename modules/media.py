@@ -24,6 +24,7 @@ from telethon import TelegramClient
 from telethon.errors import FloodWaitError
 from telethon.tl.types import MessageMediaDocument, MessageMediaPhoto
 
+import i18n
 import ui
 
 console = Console()
@@ -342,7 +343,7 @@ def display_media(target: str, results: list[dict], preview: int = 30):
         if isinstance((r.get("exif_analysis") or {}).get("exif"), dict)
     )
 
-    ui.report_begin("MEDIA", subtitle=str(target), kind="media")
+    ui.report_begin(i18n.t("rpt_media"), subtitle=str(target), kind="media")
     console.print(
         Panel(
             f"[bold cyan]Media Report: {target}[/bold cyan]\n"

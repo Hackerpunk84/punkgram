@@ -983,8 +983,10 @@ async def hunt_watchlist(
 def display_watch_hunt(report: dict) -> None:
     from modules.report_guide import print_howto
 
+    import i18n
+
     ui.report_begin(
-        "WATCHLIST · HUNT",
+        i18n.t("rpt_watch_hunt"),
         subtitle=f"watched={report.get('watched_count')} hits={report.get('hit_count', 0)}",
         kind="watch",
     )
