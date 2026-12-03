@@ -22,13 +22,58 @@ from modules.people_hunt import gather_people_hunt
 from modules.profile import lookup_target
 
 
+def _is_monoforum(ch: dict) -> bool:
+    return bool(ch.get("monoforum"))
+
+
+def _is_enumerable_surface(ch: dict) -> bool:
+    """True megagroup usable for GetParticipants (excludes Telegram monoforum)."""
+    if _is_monoforum(ch):
+        return False
+    if "enumerable" in ch:
+        return bool(ch.get("enumerable"))
+    return bool(ch.get("megagroup"))
+
+
 def _pick_targets(channels: list[dict], limit: int = 3) -> list[dict]:
-    """Prefer megagroup / no-username (already ranked by discover)."""
-    out = []
+    """Prefer enumerable megagroup; skip monoforum (or remap to linked broadcast)."""
+    by_id = {c.get("id"): c for c in channels if c.get("id") is not None}
+    out: list[dict] = []
+    seen: set[int] = set()
+
+    def _add(ch: dict) -> None:
+        cid = ch.get("id")
+        if cid is None or cid in seen:
+            return
+        seen.add(cid)
+        out.append(ch)
+
+    # 1) Real megagroups first (discovery rank already prefers them)
     for ch in channels:
         if not ch.get("id"):
             continue
-        out.append(ch)
+        if _is_enumerable_surface(ch):
+            _add(ch)
+        if len(out) >= limit:
+            return out
+
+    # 2) Non-monoforum broadcasts / channels (people-hunt / linked path)
+    for ch in channels:
+        if not ch.get("id") or _is_monoforum(ch):
+            continue
+        # If this channel only appeared as monoforum sibling, prefer parent broadcast
+        _add(ch)
+        if len(out) >= limit:
+            return out
+
+    # 3) Monoforum → remap to linked parent broadcast when known in the hit list
+    for ch in channels:
+        if not _is_monoforum(ch):
+            continue
+        parent_id = ch.get("linked_monoforum_id")
+        parent = by_id.get(parent_id) if parent_id else None
+        if parent and not _is_monoforum(parent):
+            _add(parent)
         if len(out) >= limit:
             break
     return out

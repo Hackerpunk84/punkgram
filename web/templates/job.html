@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Job {{ job_id }} · PunkGram{% endblock %}
+{% block body %}
+<section class="panel">
+  <h1>Job <span class="mono">{{ job_id }}</span></h1>
+  <p id="status" class="msg">…</p>
+  <pre id="log" class="mono log"></pre>
+  <h2>Result</h2>
+  <pre id="result" class="mono"></pre>
+  <a class="btn ghost" href="/">← Dashboard</a>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+  bootJob("{{ job_id }}");
+</script>
+{% endblock %}

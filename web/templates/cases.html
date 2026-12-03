@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Cases · PunkGram{% endblock %}
+{% block body %}
+<section class="panel">
+  <h1>Cases</h1>
+  <p class="lede">Cartelle in <span class="mono">output/cases/</span></p>
+  <div id="cases" class="jobs">Caricamento…</div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+  bootCases();
+</script>
+{% endblock %}

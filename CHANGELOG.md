@@ -11,7 +11,13 @@ Formato: più recente in alto.
 - **Linked discussion → people-hunt**: merge membri/staff del gruppo discussion in identità aggregate (fonte `linked_discussion`, confidenza ALTA se membership confermata)
 - **Unicode title fold**: `ascii_fold_title` + resolve dialog (titoli stilizzati tipo SILENT TRACE / lookalike)
 - Alphabet search ridotta (meno storm GetParticipants)
-- Docs + `requirements.txt` allineati al venv
+- **Session reclaim**: dopo ogni indagine elimina clone `sessions/.../run_*`, scrub journal, VACUUM canonical + `gc`; CLI `session-reclaim` / menu System **16**
+- **Input gate**: validazione target/pack/numeri prima di Telethon — input errato non avvia la ricerca; recovery eccezioni menu/CLI
+- **Web UI locale**: `punkgram.py web` (Flask + Waitress) — dashboard jobs, cases, session reclaim, API `/api/run/*`
+- Resolve: fallback dialog `@username` su FloodWait (no hang)
+- Anti-FP cybercrime: drop canali “Cybersecurity News” su pack stealers/ransomware/…
+- Docs + `requirements.txt` allineati al venv (Flask/Waitress)
+- Pick chain: demote Telegram **monoforum** (`CHANNEL_MONOFORUM_UNSUPPORTED`)
 
 ## v0.4.1-test — 2026-12-03
 

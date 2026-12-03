@@ -103,6 +103,8 @@ Su FloodWait il client **abortisce/skip** (niente hang da sleep Telethon).
 | `track` | Fingerprint canale + ri-resolve |
 | `pivot` | Username → **Sherlock** (cross-platform) |
 | `guides` | Playbook ricerca (interactive o `-t overview|known|…`) |
+| `web` | UI locale Flask (`http://127.0.0.1:8787/`) — jobs, cases, reclaim |
+| `session-reclaim` | Libera clone `sessions/run_*` + VACUUM |
 | `config` / `lang` / `credits` | Sistema |
 
 CLI + flag: [`docs/USAGE.md`](docs/USAGE.md) · Changelog: [`CHANGELOG.md`](CHANGELOG.md) · Business: [`BUSINESS_PLAN.md`](BUSINESS_PLAN.md) · API: [`ROADMAP_API.txt`](ROADMAP_API.txt)
@@ -117,7 +119,8 @@ cd punkgram
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
-# include Telethon, Rich, Pillow/piexif, aiosqlite, sherlock-project (pivot)
+# Telethon, Rich, Pillow/piexif, aiosqlite, sherlock-project (pivot),
+# Flask + Waitress (UI locale: python punkgram.py web)
 ```
 
 ### Credenziali Telegram
@@ -198,6 +201,8 @@ python punkgram.py pivot --extract-only -s @gruppo --limit 50
 # Sistema
 python punkgram.py config
 python punkgram.py lang it
+python punkgram.py session-reclaim   # libera sessions/run_* + VACUUM
+python punkgram.py web               # UI locale http://127.0.0.1:8787/
 ```
 
 ### Flag comuni
@@ -341,7 +346,7 @@ punkgram/
 | `v0.3.0-test` | Cybercrime discovery + channel fingerprints |
 | `v0.4.0-test` | CHAIN + watchlist hunt + menu pipeline strutturale |
 | `v0.4.1-test` | **Indagini guidate**, case folder, grafo HTML, Sherlock pivot, report UX |
-| `v0.4.2-test` | FloodWait abort, linked→people merge, unicode title fold |
+| `v0.4.2-test` | FloodWait abort, linked→people, input gate, session reclaim, **web UI** |
 | (repo) | Owner GitHub: **hackerpunk2019/punkgram** — vedi [`CHANGELOG.md`](CHANGELOG.md) |
 
 ---

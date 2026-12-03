@@ -1,0 +1,106 @@
+:root {
+  --bg0: #14110f;
+  --bg1: #1c1814;
+  --ink: #f2e8d5;
+  --muted: #a89880;
+  --line: #3a3228;
+  --accent: #e3a14a;
+  --ok: #7cb87c;
+  --bad: #d4725c;
+  --font-display: "Syne", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  color: var(--ink);
+  background: radial-gradient(1200px 600px at 10% -10%, #2a2118 0%, transparent 55%),
+              radial-gradient(900px 500px at 100% 0%, #1a2420 0%, transparent 50%),
+              var(--bg0);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.bg-grid {
+  position: fixed; inset: 0; pointer-events: none; opacity: 0.07;
+  background-image:
+    linear-gradient(to right, #fff 1px, transparent 1px),
+    linear-gradient(to bottom, #fff 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+.top {
+  display: flex; align-items: center; gap: 1.25rem;
+  padding: 1rem 1.5rem; border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(8px); position: sticky; top: 0; z-index: 5;
+  background: color-mix(in srgb, var(--bg0) 82%, transparent);
+}
+.brand {
+  font-family: var(--font-display); font-weight: 700; font-size: 1.35rem;
+  color: var(--ink); text-decoration: none; letter-spacing: -0.02em;
+}
+nav { display: flex; gap: 1rem; }
+nav a { color: var(--muted); text-decoration: none; }
+nav a:hover { color: var(--accent); }
+.badge {
+  margin-left: auto; border: 1px solid var(--line); padding: 0.2rem 0.55rem;
+  color: var(--muted); font-size: 0.75rem;
+}
+.wrap { max-width: 960px; margin: 0 auto; padding: 1.5rem; }
+.hero h1 {
+  font-family: var(--font-display); font-size: clamp(2.4rem, 6vw, 3.6rem);
+  margin: 0.2rem 0 0.4rem; letter-spacing: -0.03em;
+}
+.lede { color: var(--muted); max-width: 42rem; }
+.panel {
+  margin: 1.25rem 0; padding: 1.1rem 1.2rem;
+  background: color-mix(in srgb, var(--bg1) 92%, #000);
+  border: 1px solid var(--line);
+}
+.panel.slim { padding: 0.8rem 1rem; }
+.panel h2 { margin: 0 0 0.8rem; font-family: var(--font-display); font-size: 1.1rem; }
+.form { display: grid; gap: 0.75rem; }
+label { display: grid; gap: 0.35rem; color: var(--muted); }
+input, select {
+  background: var(--bg0); color: var(--ink); border: 1px solid var(--line);
+  padding: 0.55rem 0.65rem; font: inherit; width: 100%;
+}
+input:focus, select:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+.row { display: flex; gap: 1rem; flex-wrap: wrap; }
+.row-between { display: flex; justify-content: space-between; align-items: center; }
+.chk { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--ink); }
+.actions { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.3rem; }
+.btn {
+  appearance: none; border: 1px solid var(--accent); background: var(--accent);
+  color: #1a1208; font: inherit; font-weight: 600; padding: 0.5rem 0.9rem; cursor: pointer;
+}
+.btn:hover { filter: brightness(1.08); }
+.btn.ghost { background: transparent; color: var(--accent); }
+.btn.sm { padding: 0.3rem 0.55rem; font-size: 0.8rem; }
+.msg { color: var(--accent); }
+.msg.bad { color: var(--bad); }
+.msg.ok { color: var(--ok); }
+.hidden { display: none !important; }
+.mono, pre.mono {
+  font-family: var(--font-mono); white-space: pre-wrap; word-break: break-word;
+  color: var(--ink); background: #0e0c0a; border: 1px solid var(--line);
+  padding: 0.75rem; overflow: auto; max-height: 28rem;
+}
+.log { max-height: 16rem; }
+.jobs { display: grid; gap: 0.55rem; }
+.job-card {
+  display: grid; grid-template-columns: 1fr auto; gap: 0.35rem;
+  border: 1px solid var(--line); padding: 0.65rem 0.75rem; text-decoration: none; color: inherit;
+}
+.job-card:hover { border-color: var(--accent); }
+.job-card .meta { color: var(--muted); font-size: 0.8rem; }
+.status-ok { color: var(--ok); }
+.status-error { color: var(--bad); }
+.status-running { color: var(--accent); }
+.foot {
+  text-align: center; color: var(--muted); padding: 2rem 1rem 2.5rem; font-size: 0.75rem;
+}
+@media (max-width: 640px) {
+  .top { flex-wrap: wrap; }
+  .badge { margin-left: 0; }
+}

@@ -335,12 +335,20 @@ def resolve_queries(
 
 
 def _chat_row(chat, *, pack: str, query: str, source: str) -> dict:
+    mega = bool(getattr(chat, "megagroup", False))
+    mono = bool(getattr(chat, "monoforum", False))
     return {
         "id": getattr(chat, "id", None),
         "title": getattr(chat, "title", None),
         "username": getattr(chat, "username", None),
         "broadcast": bool(getattr(chat, "broadcast", False)),
-        "megagroup": bool(getattr(chat, "megagroup", False)),
+        "megagroup": mega,
+        # Telegram "Messages" / comments monoforum: flagged megagroup but
+        # GetParticipants → CHANNEL_MONOFORUM_UNSUPPORTED (not enumerable).
+        "monoforum": mono,
+        "forum": bool(getattr(chat, "forum", False)),
+        "linked_monoforum_id": getattr(chat, "linked_monoforum_id", None),
+        "enumerable": bool(mega and not mono),
         "participants_count": getattr(chat, "participants_count", None),
         "pack": pack,
         "query": query,
@@ -508,6 +516,17 @@ _GLOBAL_NOISE_NON_CYBER = [
     "cybersec", "cybersecurity", "cyber security", "infosec", "info sec",
     "bug bounty", "ethical hack", "ethical hacking", "tryhackme", "hackthebox",
     "oscp", "comptia", "certificazione", "corso cyber", "dfir training",
+    "cybersecurity news", "cyber security news", "security news", "privacy news",
+]
+
+# Always-drop titles for ALL packs (public TG returns these on stealer/ransomware queries)
+_GLOBAL_NOISE_ALWAYS = [
+    "cybersecurity news everyday",
+    "cyber security news chat",
+    "cyber security news",
+    "cybersecurity & privacy",
+    "cibsecurity",
+    "cybernotif",
 ]
 
 _CYBER_PACKS = set(PACK_CATEGORIES.get("cyber", []))
@@ -568,6 +587,11 @@ def is_relevant_hit(ch: dict, pack: str, query: str | None = None) -> bool:
     if not text.strip():
         return False
 
+    # Always-drop cybersec-news FPs (TG search returns these on stealer/ransom queries)
+    for n in _GLOBAL_NOISE_ALWAYS:
+        if n in text:
+            return False
+
     # Pack-specific noise
     for n in PACK_NOISE.get(pack, []):
         if n in text:
@@ -577,6 +601,15 @@ def is_relevant_hit(ch: dict, pack: str, query: str | None = None) -> bool:
     if pack not in _CYBER_PACKS:
         for n in _GLOBAL_NOISE_NON_CYBER:
             if n in text:
+                return False
+
+    # Also drop pure "security news" / privacy news channels on cyber packs
+    if pack in _CYBER_PACKS:
+        for n in ("security news", "privacy news", "cybersecurity news", "cyber security news"):
+            if n in text and not any(
+                brand in text
+                for brand in ("lockbit", "stealer", "ransomware", "killnet", "noname", "redline", "vidar")
+            ):
                 return False
 
     pack_must = list(PACK_RELEVANCE.get(pack) or [])
@@ -943,25 +976,33 @@ async def discover_cybercrime(
             await _run_one(str(pivot_pack), seed, tag="deep-pivot")
 
     def _hit_rank(x: dict) -> tuple:
-        """Prefer megagroups / no-username (harder surface) over plain broadcasts."""
-        mega = 1 if x.get("megagroup") else 0
+        """Prefer real megagroups; demote monoforum (not enumerable)."""
+        mono = 1 if x.get("monoforum") else 0
+        enum = 1 if x.get("enumerable") or (x.get("megagroup") and not mono) else 0
         nouser = 1 if not x.get("username") else 0
         not_bc = 0 if x.get("broadcast") else 1
         hits = len(x.get("matched_queries") or [])
-        return (-mega, -nouser, -not_bc, -hits, (x.get("title") or ""))
+        # monoforum last among otherwise equal hits
+        return (mono, -enum, -nouser, -not_bc, -hits, (x.get("title") or ""))
 
     channels = sorted(by_id.values(), key=_hit_rank)
     for ch in channels:
         ch["osint_score"] = {
             "megagroup": bool(ch.get("megagroup")),
+            "monoforum": bool(ch.get("monoforum")),
+            "enumerable": bool(
+                ch.get("enumerable")
+                if "enumerable" in ch
+                else (ch.get("megagroup") and not ch.get("monoforum"))
+            ),
             "no_username": not bool(ch.get("username")),
             "broadcast": bool(ch.get("broadcast")),
             "matched_queries": len(ch.get("matched_queries") or []),
         }
     report["channels"] = channels
     report["notes"].append(
-        "Ranking: megagroup > no_username > non-broadcast > hit count "
-        "(megagroup/no-@ = migliore enum members)."
+        "Ranking: enumerable megagroup > no_username > non-broadcast > hit count "
+        "(monoforum / Messages demoted — GetParticipants unsupported)."
     )
     report["filtered_noise"] = noise
     report["raw_hits_total"] = raw_total
@@ -1068,17 +1109,24 @@ def display_cybercrime(report: dict):
     t.add_column(i18n.t("th_hits"), justify="right")
 
     for i, ch in enumerate((report.get("channels") or [])[:60], 1):
-        kind = (
-            "broadcast"
-            if ch.get("broadcast")
-            else ("megagroup" if ch.get("megagroup") else "channel")
-        )
+        if ch.get("monoforum"):
+            kind = "monoforum"
+        elif ch.get("broadcast"):
+            kind = "broadcast"
+        elif ch.get("megagroup"):
+            kind = "megagroup"
+        else:
+            kind = "channel"
         apis = ",".join(
             (s or "").replace("messages.", "").replace("contacts.", "").replace("channels.", "")[:12]
             for s in (ch.get("sources") or [ch.get("source")])
             if s
         )[:24]
-        mega_mark = "★" if ch.get("megagroup") else ("·" if not ch.get("username") else "")
+        mega_mark = (
+            "✗"
+            if ch.get("monoforum")
+            else ("★" if ch.get("enumerable") or (ch.get("megagroup") and not ch.get("monoforum")) else ("·" if not ch.get("username") else ""))
+        )
         t.add_row(
             str(i),
             str(ch.get("id")),

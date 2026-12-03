@@ -4,6 +4,7 @@ from __future__ import annotations
 import atexit
 import asyncio
 import fcntl
+import gc
 import os
 import re
 import secrets
@@ -19,6 +20,7 @@ from telethon.errors import (
     InviteHashExpiredError,
     InviteHashInvalidError,
     UserAlreadyParticipantError,
+    FloodWaitError,
 )
 from telethon.tl.functions.messages import CheckChatInviteRequest, ImportChatInviteRequest
 from telethon.tl.types import ChatInviteAlready, ChatInvite, ChatInvitePeek
@@ -144,6 +146,34 @@ def _copy_session_file(src: Path, dst: Path) -> None:
         pass  # leave source alone; destination sidecars already cleared
 
 
+def _path_size(path: Path) -> int:
+    try:
+        return path.stat().st_size if path.is_file() else 0
+    except OSError:
+        return 0
+
+
+def session_storage_bytes() -> dict:
+    """Disk footprint of canonical + run clones (bytes)."""
+    canon = _canonical_session_file()
+    canon_bytes = _path_size(canon)
+    for sc in _session_sidecar_paths(canon):
+        canon_bytes += _path_size(sc)
+    run_bytes = 0
+    run_files = 0
+    if _SESSIONS_ROOT.exists():
+        for p in _SESSIONS_ROOT.rglob("*"):
+            if p.is_file():
+                run_bytes += _path_size(p)
+                run_files += 1
+    return {
+        "canonical_bytes": canon_bytes,
+        "run_bytes": run_bytes,
+        "run_files": run_files,
+        "total_bytes": canon_bytes + run_bytes,
+    }
+
+
 def cleanup_orphan_run_sessions() -> int:
     """Delete run clones whose owning PID is dead. Returns count removed."""
     removed = 0
@@ -165,6 +195,12 @@ def cleanup_orphan_run_sessions() -> int:
                 if p.exists():
                     _unlink_quiet(p)
                     removed += 1
+        # Drop empty run dirs after scrub
+        try:
+            if d.is_dir() and not any(d.iterdir()):
+                d.rmdir()
+        except OSError:
+            pass
     # Legacy top-level lock from pre-isolation builds
     legacy = _ROOT / f"{config.SESSION_NAME}.lock"
     if legacy.exists():
@@ -177,7 +213,82 @@ def cleanup_orphan_run_sessions() -> int:
         except Exception:
             _unlink_quiet(legacy)
             removed += 1
+    # Stale canon.lock if owner PID is dead
+    clock = _canonical_lock_path()
+    if clock.exists():
+        try:
+            text = clock.read_text(encoding="utf-8")
+            m = re.search(r"pid=(\d+)", text)
+            if m and not _pid_alive(int(m.group(1))):
+                _unlink_quiet(clock)
+                removed += 1
+        except Exception:
+            pass
     return removed
+
+
+def _scrub_sidecars(session_file: Path) -> int:
+    """Remove SQLite -journal/-wal/-shm next to a closed session. Returns files removed."""
+    n = 0
+    for sc in _session_sidecar_paths(session_file):
+        if sc.exists():
+            _unlink_quiet(sc)
+            n += 1
+    return n
+
+
+def compact_canonical_session() -> dict:
+    """VACUUM canonical .session under lock; drop leftover sidecars.
+
+    Safe only when no run clone holds the DB open. Returns before/after sizes.
+    """
+    dest = _canonical_session_file()
+    before = _path_size(dest)
+    sidecars = _scrub_sidecars(dest)
+    if not dest.exists() or before < 64:
+        return {"ok": False, "before": before, "after": before, "sidecars": sidecars}
+    cfd = None
+    try:
+        cfd = _acquire_file_lock(_canonical_lock_path(), blocking=True, timeout_s=8.0)
+        # Ensure no live run clone for this process
+        if _run_session_stem:
+            return {
+                "ok": False,
+                "before": before,
+                "after": before,
+                "sidecars": sidecars,
+                "reason": "run_session_active",
+            }
+        uri = f"file:{dest}?mode=rw"
+        conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+        try:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.Error:
+            pass
+        try:
+            conn.execute("VACUUM")
+            conn.commit()
+        finally:
+            conn.close()
+        _scrub_sidecars(dest)
+        after = _path_size(dest)
+        return {
+            "ok": True,
+            "before": before,
+            "after": after,
+            "saved": max(0, before - after),
+            "sidecars": sidecars,
+        }
+    except Exception as e:
+        return {
+            "ok": False,
+            "before": before,
+            "after": _path_size(dest),
+            "sidecars": sidecars,
+            "reason": f"{type(e).__name__}: {e}",
+        }
+    finally:
+        _release_file_lock(cfd)
 
 
 def prepare_run_session() -> str:
@@ -241,24 +352,88 @@ def sync_run_session_to_canonical() -> bool:
         _release_file_lock(cfd)
 
 
-def destroy_run_session(*, sync: bool = True) -> None:
-    """Sync (optional) then delete this process' isolated session files."""
+def destroy_run_session(*, sync: bool = True) -> dict:
+    """Sync (optional) then delete this process' isolated session files.
+
+    Returns ``{removed_files, bytes_freed, synced}``.
+    """
     global _run_session_stem, _run_id, _session_lock_fd
 
     release_session_lock()
     if not _run_session_stem:
-        return
+        return {"removed_files": 0, "bytes_freed": 0, "synced": False}
+
+    synced = False
     if sync:
-        sync_run_session_to_canonical()
+        synced = bool(sync_run_session_to_canonical())
 
     stem = _run_session_stem
     session_file = Path(f"{stem}.session")
     lock_file = Path(f"{stem}.lock")
+    removed = 0
+    freed = 0
     for p in [session_file, lock_file, *_session_sidecar_paths(session_file)]:
-        _unlink_quiet(p)
+        if p.exists():
+            freed += _path_size(p)
+            _unlink_quiet(p)
+            removed += 1
+
+    # Drop empty per-session run directory (never touch outside sessions/)
+    try:
+        run_dir = Path(stem).parent.resolve()
+        root = _SESSIONS_ROOT.resolve()
+        if run_dir.is_dir() and (run_dir == root or root in run_dir.parents):
+            if not any(run_dir.iterdir()):
+                run_dir.rmdir()
+    except OSError:
+        pass
 
     _run_session_stem = None
     _run_id = None
+    return {"removed_files": removed, "bytes_freed": freed, "synced": synced}
+
+
+def reclaim_session_storage(*, compact: bool = True, verbose: bool = True) -> dict:
+    """End-of-investigation reclaim: destroy run clone, scrub orphans, VACUUM canonical.
+
+    Call after ``client.disconnect()``. Frees disk under ``sessions/`` and drops
+    leftover SQLite journals; runs ``gc.collect()`` to release Python refs.
+    """
+    before = session_storage_bytes()
+    destroyed = destroy_run_session(sync=True)
+    orphans = cleanup_orphan_run_sessions()
+    compact_info: dict = {"ok": False, "saved": 0}
+    if compact and not _run_session_stem:
+        compact_info = compact_canonical_session()
+    # Scrub any leftover journal next to canonical even if vacuum skipped
+    sidecars = _scrub_sidecars(_canonical_session_file())
+    gc.collect()
+    after = session_storage_bytes()
+    stats = {
+        "before_bytes": before["total_bytes"],
+        "after_bytes": after["total_bytes"],
+        "freed_bytes": max(0, before["total_bytes"] - after["total_bytes"]),
+        "run_removed": destroyed.get("removed_files", 0),
+        "run_bytes_freed": destroyed.get("bytes_freed", 0),
+        "orphans_removed": orphans,
+        "canonical_compact": compact_info,
+        "sidecars_removed": sidecars,
+        "run_files_left": after["run_files"],
+    }
+    if verbose:
+        freed_kb = stats["freed_bytes"] / 1024
+        left = stats["run_files_left"]
+        console.print(
+            f"[dim] Session reclaim: −{freed_kb:.1f} KiB disk · "
+            f"run_files={destroyed.get('removed_files', 0)} · "
+            f"orphans={orphans} · leftover={left}[/dim]"
+        )
+        if compact_info.get("ok") and compact_info.get("saved", 0) > 0:
+            console.print(
+                f"[dim] Canonical VACUUM: "
+                f"{compact_info['before'] // 1024}→{compact_info['after'] // 1024} KiB[/dim]"
+            )
+    return stats
 
 
 def _register_cleanup_hooks() -> None:
@@ -273,9 +448,12 @@ def _register_cleanup_hooks() -> None:
             return
         _shutting_down = True
         try:
-            destroy_run_session(sync=True)
+            reclaim_session_storage(compact=True, verbose=False)
         except Exception:
-            pass
+            try:
+                destroy_run_session(sync=True)
+            except Exception:
+                pass
 
     atexit.register(_atexit_cleanup)
     # SIGINT/SIGTERM: leave default handlers (Click/asyncio). atexit still runs
@@ -583,6 +761,7 @@ async def resolve_entity(client: TelegramClient, target: str | int, *, join_invi
 
     candidates = normalize_target(target)
     last_err = None
+    flood_hit = False
 
     for cand in candidates:
         try:
@@ -595,6 +774,14 @@ async def resolve_entity(client: TelegramClient, target: str | int, *, join_invi
                     f"({type(entity).__name__})[/dim]"
                 )
             return entity
+        except FloodWaitError as e:
+            flood_hit = True
+            last_err = e
+            console.print(
+                f"[yellow] FloodWait {e.seconds}s su resolve '{cand}' — "
+                f"fallback dialog (no sleep)[/yellow]"
+            )
+            break
         except (UsernameNotOccupiedError, UsernameInvalidError, ValueError, TypeError) as e:
             last_err = e
             continue
@@ -602,25 +789,38 @@ async def resolve_entity(client: TelegramClient, target: str | int, *, join_invi
             last_err = e
             continue
 
-    # Fallback: match by dialog title among chats already visible to the account.
+    # Fallback: match by @username / dialog title among chats already visible.
     # Prefer exact title; substring only if unique (avoids NoName057(16) → wrong flag variant).
     needle = target.strip().strip('"').strip("'").lower()
+    needle_user = needle.lstrip("@")
     needle_fold = ascii_fold_title(target).lower()
     exact = []
+    by_username = []
     partial = []
     async for dialog in client.iter_dialogs():
+        ent = dialog.entity
+        uname = (getattr(ent, "username", None) or "").lower()
+        if uname and uname == needle_user:
+            by_username.append(((dialog.name or uname), ent))
+            continue
         title = (dialog.name or "").strip()
         if not title:
             continue
         tl = title.lower()
         tf = ascii_fold_title(title).lower()
         if tl == needle or (needle_fold and tf == needle_fold):
-            exact.append((title, dialog.entity))
+            exact.append((title, ent))
         elif needle in tl or tl in needle or (
             needle_fold and len(needle_fold) >= 5 and (needle_fold in tf or tf in needle_fold)
         ):
-            partial.append((title, dialog.entity))
+            partial.append((title, ent))
 
+    if by_username:
+        title, entity = by_username[0]
+        console.print(
+            f"[dim] Resolved '{target}' via dialog @username → {title}[/dim]"
+        )
+        return entity
     if exact:
         title, entity = exact[0]
         console.print(
@@ -641,8 +841,9 @@ async def resolve_entity(client: TelegramClient, target: str | int, *, join_invi
         )
         raise ValueError(f"Ambiguous dialog title: {target} → {opts}")
 
+    flood_note = " (FloodWait — riprova più tardi o usa id numerico)" if flood_hit else ""
     console.print(
-        f"[red] Impossibile risolvere '{target}'.[/red]\n"
+        f"[red] Impossibile risolvere '{target}'{flood_note}.[/red]\n"
         f"[yellow] Lo @username pubblico può essere stato rimosso/migrato "
         f"(es. @noname05716 non esiste più).[/yellow]\n"
         f"[yellow] Opzioni:[/yellow]\n"

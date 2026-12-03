@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}PunkGram · Run{% endblock %}
+{% block body %}
+<section class="hero">
+  <h1>PunkGram</h1>
+  <p class="lede">Interfaccia locale per indagini Telegram — input gate prima di ogni ricerca.</p>
+</section>
+
+<section class="panel">
+  <h2>Nuova run</h2>
+  <form id="run-form" class="form">
+    <label>Modulo
+      <select name="kind" id="kind">
+        <option value="profile">profile</option>
+        <option value="members">members</option>
+        <option value="channel-intel">channel-intel</option>
+        <option value="people-hunt" selected>people-hunt</option>
+        <option value="cybercrime">cybercrime</option>
+      </select>
+    </label>
+    <label id="target-wrap">Target
+      <input name="target" id="target" placeholder="@canale | t.me/+INVITE | titolo | id" autocomplete="off" />
+    </label>
+    <label id="pack-wrap" class="hidden">Pack
+      <input name="pack" id="pack" value="hacktivism" placeholder="hacktivism | fraud | …" />
+    </label>
+    <label>Opzioni
+      <span class="row">
+        <label class="chk"><input type="checkbox" id="join" /> join invite</label>
+        <label class="chk"><input type="checkbox" id="deep" /> deep (cyber)</label>
+      </span>
+    </label>
+    <div class="actions">
+      <button type="submit" class="btn">Avvia</button>
+      <button type="button" class="btn ghost" id="reclaim">Session reclaim</button>
+      <button type="button" class="btn ghost" id="validate">Valida target</button>
+    </div>
+  </form>
+  <p id="form-msg" class="msg" hidden></p>
+</section>
+
+<section class="panel">
+  <div class="row-between">
+    <h2>Jobs</h2>
+    <button type="button" class="btn ghost sm" id="refresh-jobs">Refresh</button>
+  </div>
+  <div id="jobs" class="jobs">Caricamento…</div>
+</section>
+
+<section class="panel slim">
+  <h2>Stato</h2>
+  <pre id="health" class="mono">…</pre>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+  bootDashboard();
+</script>
+{% endblock %}

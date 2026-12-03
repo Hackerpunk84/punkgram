@@ -30,7 +30,27 @@ source venv/bin/activate
 python punkgram.py          # menu indagini (default → 1 Known target)
 python punkgram.py --help   # elenco comandi
 python punkgram.py <cmd> -h # flag di un comando
+python punkgram.py session-reclaim   # libera clone in sessions/ + VACUUM
+python punkgram.py web               # UI locale http://127.0.0.1:8787/
 ```
+
+### Web UI locale
+
+```bash
+python punkgram.py web                 # 127.0.0.1:8787
+python punkgram.py web --port 8787
+```
+
+Dashboard: avvia profile / members / channel-intel / people-hunt / cybercrime; lista jobs e cases; reclaim sessioni.  
+API: `GET /api/health`, `POST /api/run/<kind>`, `POST /api/session/reclaim`. Input gate attivo (target/pack invalidi → 400, nessuna ricerca).
+
+Dopo ogni indagine CLI/menu, PunkGram **elimina automaticamente** il clone `sessions/<name>/run_*` (sync auth → `.session` canonical, scrub journal, `gc`).  
+Pulizia manuale: menu **9 System → 16**, oppure `session-reclaim`. Il file canonical `SESSION_NAME.session` resta (login); i clone run non devono accumularsi.
+
+### Gate input (prima della ricerca)
+
+Target / pack / numeri fuori range **non avviano** Telethon: messaggio di errore + ritento (menu) o exit CLI.  
+Accettati: `@user`, `t.me/…`, `t.me/+INVITE`, id numerico, titolo dialog. Rifiutati: vuoto, URL non-Telegram, spazzatura.
 
 All’avvio senza argomenti compare il logo ASCII **PunkGram** e il menu **Indagini guidate**.
 

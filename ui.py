@@ -37,7 +37,7 @@ TOOL_NAME = "PunkGram"
 TOOL_SLUG = "punkgram"
 TOOL_TAGLINE = "HackerPunk Telegram OSINT Toolkit"
 TOOL_VERSION = "0.4.2-test"
-TOOL_STAGE = "flood-safe · linked merge · unicode resolve"
+TOOL_STAGE = "flood-safe · input-gate · local web UI"
 AUTHOR = "@hackerpunk2019 — PhD Curzi Fernando L."
 LAB = "HackerPunk Lab"
 BLOG_URL = "https://hackerpunk.it"
@@ -419,6 +419,7 @@ def show_system_menu():
     table.add_row("12", i18n.t("act_config"), i18n.t("menu_12"))
     table.add_row("13", i18n.t("act_language"), i18n.t("menu_13"))
     table.add_row("14", i18n.t("act_credits"), i18n.t("menu_14"))
+    table.add_row("16", i18n.t("act_session_reclaim"), i18n.t("menu_16"))
     table.add_row("0", i18n.t("act_back"), i18n.t("menu_back"))
     console.print(table)
 
@@ -473,6 +474,102 @@ def prompt_target(example: str | None = None) -> str:
     if example:
         tip(i18n.t("target_example", ex=example))
     return prompt_str(i18n.t("target_label"), default="", empty_hint=guide("<required>"))
+
+
+def prompt_target_gated(
+    example: str | None = None,
+    *,
+    max_attempts: int = 3,
+) -> str | None:
+    """Ask for a target; reject invalid input without starting any search.
+
+    Returns cleaned target, or ``None`` if the user failed all attempts / cancelled.
+    """
+    from modules.input_gate import validate_target
+
+    tip(i18n.t("target_formats", fmt=PLACEHOLDERS()["target"]))
+    if example:
+        tip(i18n.t("target_example", ex=example))
+    tip(i18n.t("input_gate_hint"))
+
+    for attempt in range(1, max_attempts + 1):
+        raw = prompt_str(
+            i18n.t("target_label"),
+            default="",
+            empty_hint=guide(i18n.t("input_cancel_hint")),
+        )
+        if not raw:
+            warn(i18n.t("input_cancelled"))
+            return None
+        result = validate_target(raw)
+        if result.ok and result.value:
+            ok(i18n.t("input_target_ok", target=str(result.value)))
+            return str(result.value)
+        err(result.error or i18n.t("input_target_bad"))
+        if attempt < max_attempts:
+            tip(i18n.t("input_retry", n=max_attempts - attempt))
+    err(i18n.t("input_abort_search"))
+    return None
+
+
+def prompt_pack_gated(
+    label: str | None = None,
+    *,
+    default: str = "fraud",
+    max_attempts: int = 3,
+) -> str | None:
+    """Validate cybercrime pack name; do not fall back silently."""
+    from modules.input_gate import validate_pack
+
+    for attempt in range(1, max_attempts + 1):
+        raw = prompt_str(
+            label or i18n.t("chain_pack"),
+            default=default,
+            show_default=True,
+        )
+        result = validate_pack(raw or default)
+        if result.ok and result.value:
+            return str(result.value)
+        err(result.error or i18n.t("input_pack_bad"))
+        if attempt < max_attempts:
+            tip(i18n.t("input_retry", n=max_attempts - attempt))
+    err(i18n.t("input_abort_search"))
+    return None
+
+
+def prompt_int_gated(
+    label: str,
+    default: int,
+    *,
+    minimum: int = 1,
+    maximum: int = 10_000,
+    field: str = "number",
+    max_attempts: int = 3,
+) -> int | None:
+    """Integer prompt with range check — rejects out-of-range before run."""
+    from modules.input_gate import validate_int
+
+    for attempt in range(1, max_attempts + 1):
+        raw = prompt_str(
+            label,
+            default=str(default),
+            show_default=True,
+            empty_hint=guide(i18n.t("default_guide", val=default)),
+        )
+        result = validate_int(
+            raw if raw != "" else default,
+            field=field,
+            minimum=minimum,
+            maximum=maximum,
+            default=default,
+        )
+        if result.ok and result.value is not None:
+            return int(result.value)
+        err(result.error or i18n.t("input_int_bad"))
+        if attempt < max_attempts:
+            tip(i18n.t("input_retry", n=max_attempts - attempt))
+    err(i18n.t("input_abort_search"))
+    return None
 
 
 def prompt_yes_no(question: str, *, default: bool = False) -> bool:

@@ -105,7 +105,12 @@ async def run_all(target: str) -> dict:
             "type": ent.get("type"),
         }
 
-    await mod("profile", _profile)
+    profile_entry = await mod("profile", _profile)
+    resolved_id = None
+    try:
+        resolved_id = (profile_entry.get("result") or {}).get("id")
+    except Exception:
+        resolved_id = None
 
     # 2 MEMBERS
     async def _members():
@@ -221,9 +226,12 @@ async def run_all(target: str) -> dict:
 
     await mod("cybercrime", _cyber)
 
-    # 8 TRACK
+    # 8 TRACK (prefer numeric id from profile — survives ResolveUsername FloodWait)
     async def _track():
-        fp = await build_fingerprint(client, target, message_sample=8, labels=["test"])
+        track_target = str(resolved_id) if resolved_id else target
+        fp = await build_fingerprint(
+            client, track_target, message_sample=8, labels=["test"]
+        )
         await save_fingerprint(fp, source="test_all_modules")
         display_fingerprint(fp)
         listed = await list_fingerprints()
@@ -242,6 +250,7 @@ async def run_all(target: str) -> dict:
             "show_ok": bool(shown),
             "resolve_status": (resolved or {}).get("status") if isinstance(resolved, dict) else None,
             "resolve_error": (resolved or {}).get("error") if isinstance(resolved, dict) else None,
+            "used_target": track_target,
         }
 
     await mod("track", _track)
@@ -253,16 +262,18 @@ async def run_all(target: str) -> dict:
 
     await mod("test_connection", _test)
 
-    from client import sync_run_session_to_canonical
+    from client import reclaim_session_storage
 
     try:
         await client.disconnect()
     finally:
         try:
-            sync_run_session_to_canonical()
+            reclaim_session_storage(compact=True, verbose=True)
         except Exception:
-            pass
-        release_session_lock()
+            try:
+                release_session_lock()
+            except Exception:
+                pass
 
     summary["finished_at"] = datetime.utcnow().isoformat() + "Z"
     ok_n = sum(1 for m in summary["modules"].values() if m.get("ok"))

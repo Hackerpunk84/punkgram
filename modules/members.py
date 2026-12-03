@@ -266,6 +266,16 @@ async def scrape_members(
 
     scraped_at = datetime.utcnow().isoformat() + "Z"
 
+    # Short-circuit: Telegram monoforum ("Messages") — GetParticipants unsupported
+    if isinstance(entity, Channel) and bool(getattr(entity, "monoforum", False)):
+        parent = getattr(entity, "linked_monoforum_id", None)
+        console.print(
+            "[yellow] Monoforum / channel Messages — GetParticipants non supportato "
+            f"(CHANNEL_MONOFORUM_UNSUPPORTED). Usa il broadcast collegato"
+            f"{f' id={parent}' if parent else ''} / people-hunt.[/yellow]"
+        )
+        return []
+
     # Short-circuit: broadcast channels with hidden participants cannot be enumerated
     if isinstance(entity, Channel) and bool(entity.broadcast):
         try:

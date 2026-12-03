@@ -2,7 +2,7 @@
 """
 PunkGram — HackerPunk Telegram OSINT Toolkit
 ============================================
-Version : 0.4.2-test (flood-safe · linked merge · unicode resolve)
+Version : 0.4.2-test (flood-safe · input-gate · local web UI)
 Author  : @hackerpunk2019 — PhD Curzi Fernando L.
 Lab     : HackerPunk Lab
 
@@ -80,10 +80,43 @@ def save_options():
 
 
 def resolve_target(target: str | None) -> str:
+    """Resolve CLI/menu target through the input gate — invalid → no search."""
+    from modules.input_gate import InputRejected, require_target
+
     if target:
-        return target.strip()
+        try:
+            return require_target(target)
+        except InputRejected as e:
+            ui.err(str(e))
+            raise click.ClickException(i18n.t("input_abort_search")) from e
+
     ui.section(i18n.t("act_target"), i18n.t("insert_subject"))
-    return ui.prompt_target()
+    gated = ui.prompt_target_gated()
+    if not gated:
+        raise click.ClickException(i18n.t("input_abort_search"))
+    return gated
+
+
+def _safe_run_investigation(label: str, runner) -> bool:
+    """Run an investigation callback; catch input/runtime errors without crash."""
+    from modules.input_gate import InputRejected
+
+    try:
+        runner()
+        return True
+    except InputRejected as e:
+        ui.err(i18n.t("input_blocked", detail=str(e)))
+        return False
+    except click.ClickException as e:
+        ui.err(str(e))
+        return False
+    except KeyboardInterrupt:
+        ui.warn(i18n.t("input_interrupted"))
+        return False
+    except Exception as e:
+        ui.err(i18n.t("error", e=f"{type(e).__name__}: {e}"))
+        ui.tip(i18n.t("input_recover_tip"))
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -159,6 +192,54 @@ def config_cmd():
     ui.configure_env_wizard()
 
 
+@cli.command("session-reclaim")
+@click.option(
+    "--no-compact",
+    is_flag=True,
+    default=False,
+    help="Skip VACUUM on canonical .session",
+)
+def session_reclaim_cmd(no_compact):
+    """Delete run session clones, scrub orphans, VACUUM auth DB (disk/RAM reclaim)."""
+    from client import reclaim_session_storage, session_storage_bytes
+
+    ui.banner()
+    ui.section(i18n.t("act_session_reclaim"), i18n.t("session_reclaim_sub"))
+    stats = reclaim_session_storage(compact=not no_compact, verbose=False)
+    usage = session_storage_bytes()
+    ui.ok(
+        i18n.t(
+            "session_reclaim_ok",
+            freed_kib=stats["freed_bytes"] / 1024,
+            run=stats["run_removed"],
+            orphans=stats["orphans_removed"],
+            left=stats["run_files_left"],
+        )
+    )
+    ui.info(
+        i18n.t(
+            "session_reclaim_usage",
+            canon_kib=usage["canonical_bytes"] / 1024,
+            run_kib=usage["run_bytes"] / 1024,
+            files=usage["run_files"],
+        )
+    )
+
+
+@cli.command("web")
+@click.option("--host", default="127.0.0.1", show_default=True, help="Bind address (lab: localhost)")
+@click.option("--port", default=8787, show_default=True, type=int)
+@click.option("--debug", is_flag=True, default=False, help="Flask debug server")
+def web_cmd(host, port, debug):
+    """Local web UI (Flask) — dashboard, jobs, cases, session reclaim."""
+    ui.banner()
+    ui.section("WEB UI", f"http://{host}:{port}/")
+    ui.tip("Solo lab locale. Input gate attivo sulle API /api/run/*.")
+    from web.app import main as web_main
+
+    web_main(host=host, port=port, debug=debug)
+
+
 @cli.command("lang")
 @click.argument("code", required=False, default=None)
 def lang_cmd(code):
@@ -180,6 +261,43 @@ def lang_cmd(code):
         ui.ok(i18n.t("lang_saved", lang=code))
     else:
         ui.configure_language_wizard()
+
+
+def _run_session_reclaim(*, verbose: bool = True) -> dict:
+    """Manual / menu session disk+RAM reclaim (no Telegram connect required)."""
+    from client import reclaim_session_storage, session_storage_bytes
+
+    ui.banner()
+    ui.section(i18n.t("act_session_reclaim"), i18n.t("session_reclaim_sub"))
+    stats = reclaim_session_storage(compact=True, verbose=False)
+    usage = session_storage_bytes()
+    if verbose:
+        ui.ok(
+            i18n.t(
+                "session_reclaim_ok",
+                freed_kib=stats["freed_bytes"] / 1024,
+                run=stats["run_removed"],
+                orphans=stats["orphans_removed"],
+                left=stats["run_files_left"],
+            )
+        )
+        ui.info(
+            i18n.t(
+                "session_reclaim_usage",
+                canon_kib=usage["canonical_bytes"] / 1024,
+                run_kib=usage["run_bytes"] / 1024,
+                files=usage["run_files"],
+            )
+        )
+        compact = stats.get("canonical_compact") or {}
+        if compact.get("ok"):
+            ui.info(
+                f"VACUUM canonical: {compact.get('before', 0) // 1024}→"
+                f"{compact.get('after', 0) // 1024} KiB"
+            )
+        elif compact.get("reason"):
+            ui.warn(f"VACUUM skipped: {compact['reason']}")
+    return stats
 
 
 async def _run_test_connection():
@@ -294,49 +412,63 @@ def _menu_investigate_known():
 
     ui.section(i18n.t("inv_known_title"), i18n.t("inv_known_sub"))
     print_playbook("known")
-    target = ui.prompt_target(example="@channel | t.me/+INVITE | 'NoName057(16)'")
+    target = ui.prompt_target_gated(
+        example="@channel | t.me/+INVITE | 'NoName057(16)'"
+    )
+    if not target:
+        return
     join_invite = ui.ask_join_if_needed(target)
 
-    async def work(client):
-        from modules.investigation import investigate_known_target
+    def _run():
+        async def work(client):
+            from modules.investigation import investigate_known_target
 
-        await utils.init_db()
-        return await investigate_known_target(
-            client, target, join_invite=join_invite, message_limit=60, media_files=4
-        )
+            await utils.init_db()
+            return await investigate_known_target(
+                client, target, join_invite=join_invite, message_limit=60, media_files=4
+            )
 
-    try:
         asyncio.run(_with_client(work))
-    except Exception as e:
-        ui.err(i18n.t("error", e=e))
+
+    _safe_run_investigation("known", _run)
 
 
 def _menu_investigate_discovery():
     """Wizard: pack → chain → case."""
-    from modules.cybercrime import KEYWORD_PACKS, print_packs_catalog
     from modules.research_guide import print_playbook
 
     ui.section(i18n.t("inv_disc_title"), i18n.t("inv_disc_sub"))
     print_playbook("discover")
+    from modules.cybercrime import print_packs_catalog
+
     print_packs_catalog()
-    pack = ui.prompt_str(i18n.t("chain_pack"), default="fraud", show_default=True)
-    if pack not in KEYWORD_PACKS and pack != "all":
-        pack = "fraud"
-    pick = ui.prompt_int(i18n.t("chain_pick"), 2)
+    pack = ui.prompt_pack_gated(default="fraud")
+    if not pack:
+        return
+    pick = ui.prompt_int_gated(
+        i18n.t("chain_pick"), 2, minimum=1, maximum=10, field="pick"
+    )
+    if pick is None:
+        return
     images_only = ui.prompt_yes_no(i18n.t("chain_images"), default=True)
 
-    async def work(client):
-        from modules.investigation import investigate_discovery
+    def _run():
+        async def work(client):
+            from modules.investigation import investigate_discovery
 
-        await utils.init_db()
-        return await investigate_discovery(
-            client, pack=pack, pick=pick, deep=True, max_queries=6, images_only=images_only
-        )
+            await utils.init_db()
+            return await investigate_discovery(
+                client,
+                pack=pack,
+                pick=pick,
+                deep=True,
+                max_queries=6,
+                images_only=images_only,
+            )
 
-    try:
         asyncio.run(_with_client(work))
-    except Exception as e:
-        ui.err(i18n.t("error", e=e))
+
+    _safe_run_investigation("discover", _run)
 
 
 def _menu_monitor_operators():
@@ -354,7 +486,8 @@ def _menu_monitor_operators():
         empty_hint=ui.guide("[list|add|hunt]"),
     ).lower()
     if action not in ("list", "add", "hunt"):
-        action = "hunt"
+        ui.err(i18n.t("input_action_bad", allowed="list|add|hunt"))
+        return
     try:
         if action == "list":
             from modules.watchlist import display_watchlist, list_watchlist
@@ -365,14 +498,23 @@ def _menu_monitor_operators():
 
             asyncio.run(_wl())
         elif action == "add":
-            target = ui.prompt_target(example="@BlgFat | 5489297224")
+            target = ui.prompt_target_gated(example="@BlgFat | 5489297224")
+            if not target:
+                return
             labels = ui.prompt_str(i18n.t("watch_labels"), default="operator", show_default=True)
             note = ui.prompt_str(
                 i18n.t("watch_note"), default="", empty_hint=ui.guide(i18n.t("empty_none"))
             ) or None
-            conf = ui.prompt_str(i18n.t("watch_confidence"), default="high", show_default=True)
-            if conf not in ("low", "medium", "high"):
-                conf = "high"
+            from modules.input_gate import validate_confidence
+
+            conf_raw = ui.prompt_str(
+                i18n.t("watch_confidence"), default="high", show_default=True
+            )
+            conf_r = validate_confidence(conf_raw)
+            if not conf_r.ok:
+                ui.err(conf_r.error or i18n.t("input_abort_search"))
+                return
+            conf = str(conf_r.value)
             label_list = [x.strip() for x in labels.split(",") if x.strip()]
 
             async def _add():
@@ -483,9 +625,9 @@ def _system_menu_loop() -> bool | None:
         ui.show_system_menu()
         choice = ui.prompt_choice(
             i18n.t("choose_option"),
-            choices=["0", "11", "12", "13", "14"],
+            choices=["0", "11", "12", "13", "14", "16"],
             default="0",
-            guide_text="[0·11-14]",
+            guide_text="[0·11-14·16]",
         )
         if choice == "0":
             return True
@@ -499,6 +641,10 @@ def _system_menu_loop() -> bool | None:
             continue
         if choice == "13":
             ui.configure_language_wizard()
+            click.pause(info=i18n.t("press_enter"))
+            continue
+        if choice == "16":
+            _run_session_reclaim(verbose=True)
             click.pause(info=i18n.t("press_enter"))
             continue
         if choice == "11":
@@ -537,17 +683,24 @@ def _advanced_menu_loop() -> bool | None:
             print_packs_catalog()
             ui.tip(ph["cybercrime"])
             ui.tip(i18n.t("cyber_packs", packs=", ".join(KEYWORD_PACKS.keys()) + ", all"))
-            pack = ui.prompt_str("Pack", default="fraud", show_default=True)
+            pack = ui.prompt_pack_gated(default="fraud")
+            if not pack:
+                continue
             extra = ui.prompt_str(
                 i18n.t("cyber_extra"),
                 default="",
                 empty_hint=ui.guide(i18n.t("empty_none")),
             )
             extra_list = [x.strip() for x in extra.split(",") if x.strip()]
-            max_q = ui.prompt_int(i18n.t("cyber_max_q"), 8)
+            max_q = ui.prompt_int_gated(
+                i18n.t("cyber_max_q"), 8, minimum=1, maximum=40, field="max_queries"
+            )
+            if max_q is None:
+                continue
             do_fp = ui.prompt_yes_no(i18n.t("cyber_fp"), default=True)
             do_deep = ui.prompt_yes_no(i18n.t("cyber_deep"), default=True)
-            try:
+
+            def _cyber():
                 asyncio.run(
                     _run_cybercrime(
                         pack=pack,
@@ -561,8 +714,8 @@ def _advanced_menu_loop() -> bool | None:
                         deep=do_deep,
                     )
                 )
-            except Exception as e:
-                ui.err(i18n.t("error", e=e))
+
+            _safe_run_investigation("cybercrime", _cyber)
             click.echo("")
             if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
                 return True
@@ -570,18 +723,38 @@ def _advanced_menu_loop() -> bool | None:
 
         # --- 8 CHAIN ---
         if choice == "8":
+            from modules.input_gate import validate_target
+
             ph = ui.PLACEHOLDERS()
             ui.section(i18n.t("act_chain"), i18n.t("chain_sub"))
             ui.tip(ph["chain"])
-            pack = ui.prompt_str(i18n.t("chain_pack"), default="fraud", show_default=True)
-            single = ui.prompt_str(
+            pack = ui.prompt_pack_gated(default="fraud")
+            if not pack:
+                continue
+            single_raw = ui.prompt_str(
                 i18n.t("chain_target_opt"),
                 default="",
                 empty_hint=ui.guide(i18n.t("empty_none")),
-            ) or None
-            pick = 1 if single else ui.prompt_int(i18n.t("chain_pick"), 2)
+            )
+            single = None
+            if single_raw:
+                tr = validate_target(single_raw)
+                if not tr.ok:
+                    ui.err(tr.error or i18n.t("input_abort_search"))
+                    continue
+                single = str(tr.value)
+            pick = (
+                1
+                if single
+                else ui.prompt_int_gated(
+                    i18n.t("chain_pick"), 2, minimum=1, maximum=10, field="pick"
+                )
+            )
+            if pick is None:
+                continue
             images_only = ui.prompt_yes_no(i18n.t("chain_images"), default=True)
-            try:
+
+            def _chain():
                 from modules.investigation import new_case_dir
 
                 case_dir = new_case_dir(single or pack, kind="chain")
@@ -599,8 +772,8 @@ def _advanced_menu_loop() -> bool | None:
                         out_dir=str(case_dir),
                     )
                 )
-            except Exception as e:
-                ui.err(i18n.t("error", e=e))
+
+            _safe_run_investigation("chain", _chain)
             click.echo("")
             if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
                 return True
@@ -630,7 +803,9 @@ def _advanced_menu_loop() -> bool | None:
 
                     asyncio.run(_wl())
                 elif action == "add":
-                    target = ui.prompt_target(example="@BlgFat | 5489297224")
+                    target = ui.prompt_target_gated(example="@BlgFat | 5489297224")
+                    if not target:
+                        continue
                     labels = ui.prompt_str(
                         i18n.t("watch_labels"),
                         default="operator",
@@ -641,13 +816,19 @@ def _advanced_menu_loop() -> bool | None:
                         default="",
                         empty_hint=ui.guide(i18n.t("empty_none")),
                     ) or None
-                    conf = ui.prompt_str(
-                        i18n.t("watch_confidence"),
-                        default="high",
-                        show_default=True,
+                    from modules.input_gate import validate_confidence
+
+                    conf_r = validate_confidence(
+                        ui.prompt_str(
+                            i18n.t("watch_confidence"),
+                            default="high",
+                            show_default=True,
+                        )
                     )
-                    if conf not in ("low", "medium", "high"):
-                        conf = "high"
+                    if not conf_r.ok:
+                        ui.err(conf_r.error or i18n.t("input_abort_search"))
+                        continue
+                    conf = str(conf_r.value)
                     label_list = [x.strip() for x in labels.split(",") if x.strip()]
 
                     async def _add():
@@ -748,7 +929,9 @@ def _advanced_menu_loop() -> bool | None:
                 elif action == "purge":
                     asyncio.run(_run_track_purge())
                 elif action == "add":
-                    target = ui.prompt_target(example=i18n.t("track_example"))
+                    target = ui.prompt_target_gated(example=i18n.t("track_example"))
+                    if not target:
+                        continue
                     join_invite = ui.ask_join_if_needed(target)
                     labels = ui.prompt_str(
                         i18n.t("track_labels"),
@@ -864,7 +1047,9 @@ def _advanced_menu_loop() -> bool | None:
         }
 
         ui.section(titles[choice], i18n.t("enter_target"))
-        target = ui.prompt_target(example=examples[choice])
+        target = ui.prompt_target_gated(example=examples[choice])
+        if not target:
+            continue
         join_invite = ui.ask_join_if_needed(target)
 
         try:
@@ -979,8 +1164,8 @@ def _advanced_menu_loop() -> bool | None:
 # ---------------------------------------------------------------------------
 
 async def _with_client(coro_factory):
-    """Start Telethon on isolated run-session; disconnect, sync auth, release lock."""
-    from client import release_session_lock, sync_run_session_to_canonical
+    """Start Telethon on isolated run-session; disconnect + reclaim disk/RAM."""
+    from client import reclaim_session_storage
 
     client = get_client()
     try:
@@ -991,12 +1176,11 @@ async def _with_client(coro_factory):
             await client.disconnect()
         except Exception:
             pass
-        # Persist auth/entity cache back to canonical before unlocking this run
+        # Sync auth → canonical, delete run clone + journals, VACUUM, gc
         try:
-            sync_run_session_to_canonical()
+            reclaim_session_storage(compact=True, verbose=True)
         except Exception:
             pass
-        release_session_lock()
 
 
 async def _run_profile(target, join_invite, output, force_save, no_save, db):
@@ -1342,6 +1526,10 @@ async def _run_cybercrime(
     deep=False,
 ):
     from modules.cybercrime import discover_cybercrime, display_cybercrime
+    from modules.input_gate import require_int, require_pack
+
+    pack = require_pack(pack)
+    max_queries = require_int(max_queries, field="max_queries", minimum=1, maximum=40)
 
     ui.banner()
     ui.section(
@@ -1757,6 +1945,18 @@ def chain_cmd(
     out_dir,
 ):
     """[8] Catena OSINT: discovery → members/people/intel → profile → media → dossier."""
+    from modules.input_gate import InputRejected, require_int, require_pack, require_target
+
+    try:
+        pack = require_pack(pack)
+        max_queries = require_int(max_queries, field="max_queries", minimum=1, maximum=40)
+        pick = require_int(pick, field="pick", minimum=1, maximum=10)
+        if target:
+            target = require_target(target)
+    except InputRejected as e:
+        ui.err(str(e))
+        raise click.ClickException(i18n.t("input_abort_search")) from e
+
     if not out_dir:
         from modules.investigation import new_case_dir
 
@@ -2026,6 +2226,17 @@ def cybercrime(
     no_save,
 ):
     """[7] Discovery canali cybercrime / threat-intel + fingerprint opzionale."""
+    from modules.input_gate import InputRejected, require_int, require_pack
+
+    try:
+        pack = require_pack(pack)
+        max_queries = require_int(
+            max_queries, field="max_queries", minimum=1, maximum=40
+        )
+    except InputRejected as e:
+        ui.err(str(e))
+        raise click.ClickException(i18n.t("input_abort_search")) from e
+
     asyncio.run(
         _run_cybercrime(
             pack=pack,
