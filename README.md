@@ -67,6 +67,20 @@ All’avvio `python punkgram.py` apre un menu **procedurale** (non una lista di 
 
 Default INVIO → **1 Known target**. Ogni indagine salva sotto `output/cases/<slug>_<timestamp>/` (`manifest.json`, JSON, `dossier.md`, `*_graph.html`).
 
+### Come usarlo (in breve)
+
+1. `python punkgram.py` → **1 Known target** (o **2 Discover** se non hai un canale).
+2. Inserisci `@` / invite `t.me/+…` / titolo / id.
+3. Apri in `output/cases/…` il file **`dossier.md`** e il **`*_graph.html`**.
+4. Metti in **watchlist** solo gli utenti a confidenza **ALTA** (o membership confermata), poi **3 Monitor**.
+
+Guida completa (identità aggregate, confidenza, membership, fonti): **[`docs/USAGE.md`](docs/USAGE.md)#identità-aggregate-e-come-leggere-i-report**.
+
+### Identità aggregate — in una frase
+
+Su canali con lista membri nascosta PunkGram **non** scarica “tutti gli iscritti”: aggrega **piste** da più API (admin, peek invite, mention, forward, reaction…) in un’unica riga per `user_id`.  
+**ALTA** = priorità · **MEDIA** = lead · **BASSA** = da verificare · le **fonti** spiegano *come* li abbiamo trovati, non che siano staff.
+
 ---
 
 ## Moduli (CLI / menu Advanced)
@@ -198,7 +212,7 @@ python punkgram.py lang it
 | `--pick` | `2` | Quanti target soft top (megagroup-first) |
 | `-t` / `--target` | — | Salta discovery: un solo target |
 | `--images-only` | on | Solo foto/image/* per EXIF/GPS |
-| `--out-dir` | `output/osint_chain` | Dossier JSON/MD + media |
+| `--out-dir` | `output/cases/chain_<stamp>/` | Case folder: JSON/MD + grafo HTML |
 
 ### Watchlist — sottocomandi
 

@@ -71,6 +71,111 @@ Menu **4 My cases** elenca i manifest e mostra i path grafo/dossier.
 
 ---
 
+## Come usare PunkGram (guida rapida)
+
+PunkGram non è un “elenco membri Telegram”: su molti canali criminali la lista iscritti è **nascosta**. Il tool ricostruisce **piste** (persone, bot, link, ricomparse) e le salva in una cartella caso leggibile.
+
+### In 4 passi
+
+| Passo | Cosa fai | Cosa ottieni |
+|------:|----------|--------------|
+| **1** | `python punkgram.py` → scegli **1 Known target** (o INVIO) | Wizard: profilo → membri/intel/people → media → track → grafo |
+| **2** | Inserisci `@canale`, link `t.me/+…`, **titolo** dialog o **id** | Resolve anche se `@` pubblico è morto / FloodWait |
+| **3** | Segui i prompt (salva JSON = sì se serve archivio) | Cartella `output/cases/…` |
+| **4** | Apri `dossier.md` e `*_graph.html` nel browser | Sintesi + grafo canale↔persone |
+
+Se **non** hai un target: menu **2 Discover** (pack keyword → chain automatica).  
+Se hai già degli operatori: menu **3 Monitor** (watchlist + hunt + Sherlock opzionale).
+
+### Quando usare cosa
+
+| Situazione | Usa |
+|------------|-----|
+| Hai un canale / gruppo sospetto | **1 Known target** |
+| Cerchi superficie fraud / ransomware / … | **2 Discover** o `cybercrime` + `chain` |
+| Membri nascosti (broadcast tipo NoName) | People-hunt (dentro 1, o Advanced → people-hunt) |
+| Vuoi seguire un operatore nel tempo | Watchlist add → Monitor / `watchlist hunt` |
+| Username Telegram → altri siti | `pivot` (Sherlock) o offerta a fine indagine |
+| Riaprire un lavoro già fatto | **4 My cases** |
+
+### CLI vs menu
+
+- **Menu** = flusso guidato (consigliato per LE / primo uso).
+- **CLI** = stesso motore, senza wizard (`python punkgram.py people-hunt -t '…' --save`).
+
+Dettaglio flag: sezioni comandi più sotto.
+
+---
+
+## Identità aggregate e come leggere i report
+
+### Cosa significa «Identità aggregate»
+
+Nella tabella **Identità aggregate (N)** non stai guardando «tutti gli iscritti ufficiali» del canale.
+
+Su broadcast / canali chiusi Telegram spesso **non espone** la member list. PunkGram allora:
+
+1. raccoglie indizi da **più fonti API** (admin, anteprima invite, mention nei post, forward, reaction, ricerca partecipanti, discussion collegata, …);
+2. **unisce** le occorrenze dello stesso utente (`user_id` unico);
+3. mostra l’elenco risultante come **identità aggregate**.
+
+Quindi: **piste collegate al canale**, non un roster completo. Non tutti sono staff; non tutti sono necessariamente membri.
+
+### Confidenza (ALTA / MEDIA / BASSA)
+
+| Livello | Significato | Cosa fare |
+|---------|-------------|-----------|
+| **ALTA** | Admin/creator **oppure** membership **confermata** nel canale | Priorità: watchlist, profile, track |
+| **MEDIA** | Pista utile: mention, peek invite, forward, reaction, GetParticipant | Lead da sviluppare (non prova piena da sola) |
+| **BASSA** | Legame debole (search per brand / omonimi) | Verificare prima di agire — spesso rumore |
+
+Regola pratica: **parti dalle ALTE / confermati**. Le BASSE restano in fondo finché non le confermi.
+
+### Colonna «In canale» (membership)
+
+| Segno | Significato |
+|-------|-------------|
+| **✔ confermato** | Verificato come presente in *questo* target |
+| **? non verificato** | Trovato via altre path; non abbiamo prova di membership |
+| **✖ NON è in questo canale** | Controllato e escluso |
+| **sconosciuta** | Non abbiamo potuto verificare |
+
+### Fonti (sources)
+
+Le **fonti** dicono *come* abbiamo trovato la persona — **non** equivalgono a «è admin» o «è iscritto».
+
+| Fonte (tipica) | In parole semplici |
+|----------------|--------------------|
+| listed as admin/owner | Staff esposto dall’API |
+| invite preview | Visto nello sample anteprima *prima* di entrare |
+| mentioned in posts/about | Citato nei contenuti del canale |
+| forward / reaction | Origine di un inoltro o ha reagito a un post |
+| participant search | Trovato cercando nella lista partecipanti (se API lo permette) |
+| similar name in Telegram search | Match debole per nome/brand |
+
+### Tipi di file report
+
+| File | A cosa serve |
+|------|----------------|
+| Tabella terminale | Anteprima operativa + pannello «Come leggere questo report» |
+| `dossier.md` | Riepilogo caso in Markdown (staff, umani per confidenza, telefoni, GPS, pivot) |
+| `*.json` | Stessi dati macchina-leggibili / archivio |
+| `*_graph.html` | Grafo interattivo canale↔persone (apri nel browser) |
+| `manifest.json` | Indice della cartella caso (passi, conteggi, path) |
+
+Nel `dossier.md` trovi anche: **staff** (owner/admin se esposti), **umani aggregati**, conteggio **alta confidenza**, telefoni/GPS se emersi.
+
+### Ordine di lavoro consigliato sul report
+
+1. Leggi il pannello **Come leggere** e la **legenda**.
+2. Filtra mentalmente: **ALTA + ✔** prima di tutto.
+3. Salva quegli id in **watchlist** (menu 3 o `watchlist add`).
+4. Apri il **grafo HTML** per vedere chi è legato a cosa.
+5. Opzionale: **pivot** Sherlock sugli `@` utili.
+6. **Monitor / hunt** per vedere se ricompaiono su altri gruppi soft.
+
+---
+
 ## Configurazione `.env`
 
 ```bash
@@ -343,7 +448,8 @@ python punkgram.py chain -p hacktivism --pick 3 --out-dir output/osint_chain/run
 
 Output tipico: `output/cases/…/` con `manifest.json`, `dossier_*.md`, JSON intermedi + **grafo HTML** apribile nel browser. Gli operatori high-confidence finiscono in **watchlist**.
 
-Nei report terminal (people-hunt / channel-intel / watch-hunt / chain / indagine 1) trovi guida «Come leggere», legenda confidenza e path del grafo canale↔utente.
+Nei report terminal (people-hunt / channel-intel / watch-hunt / chain / indagine 1) trovi guida «Come leggere», legenda confidenza e path del grafo canale↔utente.  
+Significato di **identità aggregate** / confidenza / fonti: sezione [Identità aggregate e come leggere i report](#identità-aggregate-e-come-leggere-i-report).
 
 ---
 
@@ -503,6 +609,8 @@ python punkgram.py menu            # menu indagini guidate
 ---
 
 ## Flussi consigliati
+
+Prima di interpretare le tabelle: [Come usare PunkGram](#come-usare-punkgram-guida-rapida) e [Identità aggregate](#identità-aggregate-e-come-leggere-i-report).
 
 ### A — Hunt strutturale (fraud / OTP / phishing)
 
