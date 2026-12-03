@@ -25,8 +25,8 @@ _REPORT_STYLE = "green"
 TOOL_NAME = "PunkGram"
 TOOL_SLUG = "punkgram"
 TOOL_TAGLINE = "HackerPunk Telegram OSINT Toolkit"
-TOOL_VERSION = "0.4.0-test"
-TOOL_STAGE = "chain · watchlist hunt · structural OSINT"
+TOOL_VERSION = "0.4.1-test"
+TOOL_STAGE = "guided investigations · cases · sherlock pivot"
 AUTHOR = "@hackerpunk — PhD Curzi Fernando L."
 LAB = "HackerPunk Lab"
 BLOG_URL = "https://hackerpunk.it"
@@ -187,21 +187,25 @@ def report_end() -> None:
     blank(1)
 
 
-def show_main_menu():
-    """Workflow-oriented menu — structural OSINT pipelines highlighted."""
-    table = Table(
+def _menu_table(title_key: str) -> Table:
+    return Table(
         box=box.ROUNDED,
         show_header=True,
         header_style="bold cyan",
         border_style="cyan",
-        title=f"[bold cyan]{i18n.t('menu_title')}[/bold cyan]",
+        title=f"[bold cyan]{i18n.t(title_key)}[/bold cyan]",
         expand=True,
         pad_edge=True,
         padding=(0, 1),
         show_lines=False,
     )
+
+
+def show_main_menu():
+    """Investigation-first menu for LE / operators."""
+    table = _menu_table("menu_title")
     table.add_column("#", style="bold cyan", justify="right", width=3, no_wrap=True)
-    table.add_column(i18n.t("col_module"), style="bold white", min_width=14, no_wrap=True)
+    table.add_column(i18n.t("col_module"), style="bold white", min_width=18, no_wrap=True)
     table.add_column(i18n.t("col_desc"), style="white", ratio=1, overflow="fold")
 
     def cat(key: str, tip_key: str) -> None:
@@ -215,7 +219,6 @@ def show_main_menu():
         table.add_row("", "", "[dim]········································[/dim]")
 
     def row(num: str, name: str, desc_key: str, *, hot: bool = False) -> None:
-        """hot=True → pipeline entries (CHAIN/WATCHLIST) stand out."""
         if hot:
             table.add_row(
                 f"[bold bright_green]{num}[/bold bright_green]",
@@ -225,27 +228,14 @@ def show_main_menu():
         else:
             table.add_row(num, name, i18n.t(desc_key))
 
-    cat("cat_lookup", "cat_lookup_tip")
-    row("1", "PROFILE", "menu_1")
-    row("2", "MEMBERS", "menu_2")
-    row("3", "MESSAGES", "menu_3")
-    row("4", "MEDIA", "menu_4")
+    cat("cat_investigations", "cat_investigations_tip")
+    row("1", "KNOWN TARGET", "menu_inv_1", hot=True)
+    row("2", "DISCOVER", "menu_inv_2", hot=True)
+    row("3", "MONITOR", "menu_inv_3", hot=True)
+    row("4", "MY CASES", "menu_inv_4")
     gap()
-    cat("cat_intel", "cat_intel_tip")
-    row("5", "CHANNEL-INTEL", "menu_5")
-    row("6", "PEOPLE-HUNT", "menu_6")
-    gap()
-    cat("cat_pipeline", "cat_pipeline_tip")
-    row("7", "CYBERCRIME", "menu_7")
-    row("8", "CHAIN", "menu_8", hot=True)
-    row("9", "WATCHLIST", "menu_9", hot=True)
-    row("10", "TRACK", "menu_10")
-    gap()
-    cat("cat_system", "cat_system_tip")
-    row("11", "TEST", "menu_11")
-    row("12", "CONFIG", "menu_12")
-    row("13", "LANGUAGE", "menu_13")
-    row("14", "CREDITS", "menu_14")
+    row("5", "ADVANCED", "menu_inv_5")
+    row("9", "SYSTEM", "menu_inv_9")
     row("0", "EXIT", "menu_0")
     console.print(table)
 
@@ -267,6 +257,60 @@ def show_main_menu():
             padding=(0, 1),
         )
     )
+
+
+def show_advanced_menu():
+    """Raw module menu (power users / CLI parity)."""
+    table = _menu_table("adv_menu_title")
+    table.add_column("#", style="bold cyan", justify="right", width=3, no_wrap=True)
+    table.add_column(i18n.t("col_module"), style="bold white", min_width=14, no_wrap=True)
+    table.add_column(i18n.t("col_desc"), style="white", ratio=1, overflow="fold")
+
+    def cat(key: str, tip_key: str) -> None:
+        table.add_row(
+            "",
+            "",
+            f"[bold magenta]── {i18n.t(key)} ──[/bold magenta]  [dim]{i18n.t(tip_key)}[/dim]",
+        )
+
+    def gap() -> None:
+        table.add_row("", "", "[dim]········································[/dim]")
+
+    def row(num: str, name: str, desc_key: str) -> None:
+        table.add_row(num, name, i18n.t(desc_key))
+
+    cat("cat_lookup", "cat_lookup_tip")
+    row("1", "PROFILE", "menu_1")
+    row("2", "MEMBERS", "menu_2")
+    row("3", "MESSAGES", "menu_3")
+    row("4", "MEDIA", "menu_4")
+    gap()
+    cat("cat_intel", "cat_intel_tip")
+    row("5", "CHANNEL-INTEL", "menu_5")
+    row("6", "PEOPLE-HUNT", "menu_6")
+    gap()
+    cat("cat_pipeline", "cat_pipeline_tip")
+    row("7", "CYBERCRIME", "menu_7")
+    row("8", "CHAIN", "menu_8")
+    row("9", "WATCHLIST", "menu_9")
+    row("10", "TRACK", "menu_10")
+    row("15", "PIVOT", "menu_15")
+    gap()
+    row("0", "BACK", "menu_back")
+    console.print(table)
+
+
+def show_system_menu():
+    table = _menu_table("sys_menu_title")
+    table.add_column("#", style="bold cyan", justify="right", width=3, no_wrap=True)
+    table.add_column(i18n.t("col_module"), style="bold white", min_width=14, no_wrap=True)
+    table.add_column(i18n.t("col_desc"), style="white", ratio=1, overflow="fold")
+    table.add_row("11", "TEST", i18n.t("menu_11"))
+    table.add_row("12", "CONFIG", i18n.t("menu_12"))
+    table.add_row("13", "LANGUAGE", i18n.t("menu_13"))
+    table.add_row("14", "CREDITS", i18n.t("menu_14"))
+    table.add_row("0", "BACK", i18n.t("menu_back"))
+    console.print(table)
 
 
 
@@ -501,15 +545,29 @@ def maybe_save_json(data, default_out: str, output=None, force_save=False, no_sa
         return False
 
     path = output or default_out
+
+    def _after_save(saved_path: str) -> None:
+        try:
+            from modules.graph_export import maybe_export_graph
+
+            html_path = maybe_export_graph(data, saved_path)
+            if html_path:
+                ok(i18n.t("graph_saved", path=str(html_path)))
+                tip(i18n.t("open_graph_hint"))
+        except Exception as e:
+            tip(f"graph export skipped: {type(e).__name__}: {e}")
+
     if force_save or output:
         utils.save_json(data, path)
         ok(i18n.t("json_saved", path=path))
+        _after_save(path)
         blank(1)
         return True
 
     if prompt_yes_no(i18n.t("save_json", path=path), default=False):
         utils.save_json(data, path)
         ok(i18n.t("json_saved", path=path))
+        _after_save(path)
         blank(1)
         return True
 

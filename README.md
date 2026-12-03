@@ -6,7 +6,7 @@
 
 | | |
 |---|---|
-| **Version** | `v0.4.0-test` |
+| **Version** | `v0.4.1-test` |
 | **Author** | [@hackerpunk](https://github.com/Hackerpunk84) — PhD Curzi Fernando L. |
 | **Lab** | HackerPunk Lab |
 | **Blog** | [hackerpunk.it](https://hackerpunk.it) |
@@ -52,36 +52,39 @@ Demo PunkGram in **due parti** (1080p):
 
 ---
 
-## Pipeline strutturali (ricerca mirata)
+## Indagini guidate (menu principale)
 
-| Workflow | Menu | Cosa fa |
-|----------|------|---------|
-| **Target noto** | `1 → 3 → 4` | Profile → Messages → Media |
-| **Membri nascosti** | `5 → 6 → 10` | Channel-Intel → People-Hunt → Track |
-| **Hunt strutturale** | `7 → 8 → 9` | Cybercrime → **CHAIN** → Watchlist hunt |
-| **Rintraccio operatori** | `9 add → hunt` | Salva user id/@ → cerca su megagroup soft |
+All’avvio `python punkgram.py` apre un menu **procedurale** (non una lista di moduli grezzi):
 
-Default menu: **`8 CHAIN`** (pipeline completa).
+| # | Voce | Cosa fa |
+|---|------|---------|
+| **1** | **Known target** | Caso guidato: profile → members/intel/people → media → track → grafo → pivot opz. |
+| **2** | **Discover** | Pack cybercrime → chain → dossier in `output/cases/` |
+| **3** | **Monitor** | Watchlist list / add / hunt (+ offri Sherlock) |
+| **4** | **My cases** | Elenco cartelle caso + path grafo/dossier |
+| **5** | **Advanced** | Moduli singoli (profile, people-hunt, pivot, …) |
+| **9** | **System** | test / config / lang / credits |
+
+Default INVIO → **1 Known target**. Ogni indagine salva sotto `output/cases/<slug>_<timestamp>/` (`manifest.json`, JSON, `dossier.md`, `*_graph.html`).
 
 ---
 
-## Moduli
+## Moduli (CLI / menu Advanced)
 
-| # | Comando | Descrizione |
-|---|---------|-------------|
-| 1 | `profile` | Lookup profilo user / bot / canale / gruppo (+ common chats) |
-| 2 | `members` | Enum membri + admin (megagroup); offre channel-intel / people-hunt |
-| 3 | `messages` | Download / filtro messaggi |
-| 4 | `media` | Download media + EXIF / GPS (`--images-only` in chain) |
-| 5 | `channel-intel` | Pivot broadcast: linked chat, bot, firme, dialog correlati |
-| 6 | `people-hunt` | Path API alternate (reactions, forwards, peek, GetParticipant) |
-| 7 | `cybercrime` | Discovery canali threat-intel (keyword packs, megagroup-first) |
-| 8 | `chain` | **Catena automatica**: discover → members/people/intel → profile → media → dossier |
-| 9 | `watchlist` | Operator watchlist SQLite — `list` / `add` / **`hunt`** cross-canale |
-| 10 | `track` | Fingerprint canale + ri-resolve (stile TGStat) |
-| 11 | test (menu) | Verifica sessione Telethon isolata |
-| 12–13 | `config` / `lang` | Wizard `.env` + lingua UI |
-| 14 | `credits` | Autore / lab |
+| Comando | Descrizione |
+|---------|-------------|
+| `profile` | Lookup profilo user / bot / canale / gruppo (+ common chats) |
+| `members` | Enum membri + admin (megagroup) |
+| `messages` | Download / filtro messaggi |
+| `media` | Download media + EXIF / GPS |
+| `channel-intel` | Pivot broadcast: linked chat, bot, firme, dialog correlati |
+| `people-hunt` | Path API alternate (reactions, forwards, peek, GetParticipant) |
+| `cybercrime` | Discovery canali threat-intel (keyword packs) |
+| `chain` | Catena automatica → dossier + grafo (+ case folder) |
+| `watchlist` | Operator watchlist — `list` / `add` / **`hunt`** |
+| `track` | Fingerprint canale + ri-resolve |
+| `pivot` | Username → **Sherlock** (cross-platform) |
+| `config` / `lang` / `credits` | Sistema |
 
 CLI + flag: [`docs/USAGE.md`](docs/USAGE.md) · Business: [`BUSINESS_PLAN.md`](BUSINESS_PLAN.md) · API: [`ROADMAP_API.txt`](ROADMAP_API.txt)
 
@@ -95,6 +98,7 @@ cd punkgram
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
+# include Telethon, Rich, Pillow/piexif, aiosqlite, sherlock-project (pivot)
 ```
 
 ### Credenziali Telegram
@@ -104,7 +108,7 @@ pip install -r requirements.txt
 
 ```bash
 python punkgram.py config
-# oppure menu → [12] CONFIG
+# oppure menu → 9 System → 12 CONFIG
 ```
 
 ```env
@@ -119,7 +123,7 @@ LANGUAGE=it
 
 ```bash
 python punkgram.py
-# menu → [11] TEST
+# menu → 9 System → 11 TEST
 ```
 
 ---
@@ -165,6 +169,12 @@ python punkgram.py track list -L cybercrime
 python punkgram.py track show -i CHANNEL_ID
 python punkgram.py track resolve -i CHANNEL_ID
 python punkgram.py track purge
+
+# Pivot Sherlock (Hackers-Arise style)
+python punkgram.py pivot -u marik_crow --save
+python punkgram.py pivot -s @publicgroup --limit 5 --save
+python punkgram.py pivot --from-json output/people_hunt_….json --limit 3 --save
+python punkgram.py pivot --extract-only -s @gruppo --limit 50
 
 # Sistema
 python punkgram.py config
@@ -251,11 +261,12 @@ Su canali `broadcast=True` con `can_view_participants=False` la member list non 
 
 ## Output
 
-- Report a video (Rich) — progress dim vs **REPORT** verde
-- JSON opzionale in `output/`
-- Dossier chain: `output/osint_chain/<slug>/` (JSON + Markdown)
+- Report a video (Rich) — guida «Come leggere», confidenza, legenda
+- **Casi indagine:** `output/cases/<slug>_<timestamp>/` (`manifest.json`, JSON, `dossier.md`, grafo HTML)
+- JSON ad hoc in `output/` (moduli Advanced / CLI)
+- Pivot Sherlock: `output/pivot/` (txt / JSON / CSV)
 - SQLite: `output/telegram_osint.db` (profile/members + **user_watchlist**)
-- Media in `output/media/`
+- Media in `output/media/` o sotto la cartella caso
 
 I path `output/`, `logs/`, `sessions/`, `*.session`, `.env` sono in `.gitignore`.
 
@@ -265,13 +276,18 @@ I path `output/`, `logs/`, `sessions/`, `*.session`, `.env` sono in `.gitignore`
 
 ```
 punkgram/
-├── punkgram.py              # CLI + menu (entry point)
-├── ui.py                    # Branding / menu workflow / prompt
+├── punkgram.py              # CLI + menu indagini (entry point)
+├── ui.py                    # Branding / menu indagini+advanced / prompt
 ├── i18n.py                  # EN/IT strings
 ├── client.py                # Telethon + session isolate + resolve
 ├── config.py                # .env wizard
 ├── utils.py                 # JSON / SQLite helpers
 ├── modules/
+│   ├── investigation.py     # wizard casi + manifest output/cases/
+│   ├── report_guide.py      # legende confidenza / come leggere
+│   ├── graph_export.py      # grafo HTML canale↔utente
+│   ├── username_extractor.py
+│   ├── sherlock_pivot.py    # pivot Sherlock
 │   ├── profile.py
 │   ├── members.py
 │   ├── messages.py
@@ -280,9 +296,9 @@ punkgram/
 │   ├── people_hunt.py
 │   ├── cybercrime.py
 │   ├── channel_track.py
-│   ├── osint_chain.py       # pipeline automatica + dossier
-│   ├── watchlist.py         # user_watchlist SQLite
-│   ├── watch_hunt.py        # cross-channel reappearance hunt
+│   ├── osint_chain.py
+│   ├── watchlist.py
+│   ├── watch_hunt.py
 │   └── search_expand.py
 ├── docs/
 │   ├── USAGE.md
@@ -304,7 +320,8 @@ punkgram/
 | `v0.1.0-test` | Baseline: profile, members, messages, media, channel-intel |
 | `v0.2.0-test` | People-hunt + roadmap API |
 | `v0.3.0-test` | Cybercrime discovery + channel fingerprints |
-| `v0.4.0-test` | **CHAIN** + **watchlist hunt** + menu pipeline strutturale |
+| `v0.4.0-test` | CHAIN + watchlist hunt + menu pipeline strutturale |
+| `v0.4.1-test` | **Indagini guidate**, case folder, grafo HTML, Sherlock pivot, report UX |
 
 ---
 

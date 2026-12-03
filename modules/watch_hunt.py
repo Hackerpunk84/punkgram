@@ -981,10 +981,13 @@ async def hunt_watchlist(
 
 
 def display_watch_hunt(report: dict) -> None:
+    from modules.report_guide import print_howto
+
     ui.report_begin(
         "WATCHLIST · HUNT",
         subtitle=f"watched={report.get('watched_count')} hits={report.get('hit_count', 0)}",
     )
+    print_howto("watch")
     console.print(
         Panel(
             f"[bold cyan]Cross-channel hunt[/bold cyan]\n"
@@ -1064,5 +1067,6 @@ def display_watch_hunt(report: dict) -> None:
                 str(s.get("message_hits") or 0),
                 ("; ".join(s.get("errors") or [])[:36] or "-"),
             )
-        console.print(st)
+            console.print(st)
+    console.print(f"[dim]{i18n.t('open_graph_hint')}[/dim]")
     ui.report_end()

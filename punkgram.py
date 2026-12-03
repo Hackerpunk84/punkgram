@@ -2,7 +2,7 @@
 """
 PunkGram — HackerPunk Telegram OSINT Toolkit
 ============================================
-Version : 0.4.0-test (chain · watchlist hunt · structural OSINT)
+Version : 0.4.1-test (guided investigations · cases · sherlock pivot)
 Author  : @hackerpunk — PhD Curzi Fernando L.
 Lab     : HackerPunk Lab
 
@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import re
 from datetime import datetime
+from pathlib import Path
 
 import click
 
@@ -98,7 +99,7 @@ def resolve_target(target: str | None) -> str:
 )
 @click.pass_context
 def cli(ctx):
-    """PunkGram v0.4.0-test — HackerPunk Telegram OSINT Toolkit.
+    """PunkGram v0.4.1-test — HackerPunk Telegram OSINT Toolkit.
 
     \b
     Avvio semplice:  python punkgram.py
@@ -117,6 +118,7 @@ def cli(ctx):
       python punkgram.py watchlist hunt --pack fraud
       python punkgram.py track add -t @canale
       python punkgram.py track resolve -i CHANNEL_ID
+      python punkgram.py pivot -u username --save
       python punkgram.py config
     """
     if ctx.invoked_subcommand is None:
@@ -188,10 +190,9 @@ async def _run_test_connection():
 
 @cli.command("menu")
 def menu():
-    """Numbered menu — main toolkit UI."""
+    """Investigation-first menu — guided cases + advanced tools."""
     import config
 
-    # First-run / incomplete credentials → offer setup immediately
     cfg = config.reload_config()
     if not cfg["configured"]:
         ui.banner()
@@ -211,32 +212,261 @@ def menu():
 
         choice = ui.prompt_choice(
             i18n.t("choose_option"),
-            choices=[
-                "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
-                "10", "11", "12", "13", "14",
-            ],
-            default="8",
+            choices=["0", "1", "2", "3", "4", "5", "9"],
+            default="1",
+            guide_text=i18n.t("guide_menu"),
         )
 
         if choice == "0":
             ui.ok(i18n.t("goodbye"))
             return
 
+        if choice == "1":
+            _menu_investigate_known()
+            if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
+                ui.ok(i18n.t("goodbye"))
+                return
+            continue
+
+        if choice == "2":
+            _menu_investigate_discovery()
+            if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
+                ui.ok(i18n.t("goodbye"))
+                return
+            continue
+
+        if choice == "3":
+            _menu_monitor_operators()
+            if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
+                ui.ok(i18n.t("goodbye"))
+                return
+            continue
+
+        if choice == "4":
+            _menu_browse_cases()
+            click.pause(info=i18n.t("press_enter"))
+            continue
+
+        if choice == "5":
+            stay = _advanced_menu_loop()
+            if stay is False:
+                ui.ok(i18n.t("goodbye"))
+                return
+            continue
+
+        if choice == "9":
+            stay = _system_menu_loop()
+            if stay is False:
+                ui.ok(i18n.t("goodbye"))
+                return
+            continue
+
+
+def _menu_investigate_known():
+    """Wizard: known channel/group/user → case folder."""
+    ui.section(i18n.t("inv_known_title"), i18n.t("inv_known_sub"))
+    target = ui.prompt_target(example="@channel | t.me/+INVITE | 'NoName057(16)'")
+    join_invite = ui.ask_join_if_needed(target)
+
+    async def work(client):
+        from modules.investigation import investigate_known_target
+
+        await utils.init_db()
+        return await investigate_known_target(
+            client, target, join_invite=join_invite, message_limit=60, media_files=4
+        )
+
+    try:
+        asyncio.run(_with_client(work))
+    except Exception as e:
+        ui.err(i18n.t("error", e=e))
+
+
+def _menu_investigate_discovery():
+    """Wizard: pack → chain → case."""
+    from modules.cybercrime import KEYWORD_PACKS, print_packs_catalog
+
+    ui.section(i18n.t("inv_disc_title"), i18n.t("inv_disc_sub"))
+    print_packs_catalog()
+    pack = ui.prompt_str(i18n.t("chain_pack"), default="fraud", show_default=True)
+    if pack not in KEYWORD_PACKS and pack != "all":
+        pack = "fraud"
+    pick = ui.prompt_int(i18n.t("chain_pick"), 2)
+    images_only = ui.prompt_yes_no(i18n.t("chain_images"), default=True)
+
+    async def work(client):
+        from modules.investigation import investigate_discovery
+
+        await utils.init_db()
+        return await investigate_discovery(
+            client, pack=pack, pick=pick, deep=True, max_queries=6, images_only=images_only
+        )
+
+    try:
+        asyncio.run(_with_client(work))
+    except Exception as e:
+        ui.err(i18n.t("error", e=e))
+
+
+def _menu_monitor_operators():
+    """Plain-language watchlist monitor."""
+    ph = ui.PLACEHOLDERS()
+    ui.section("MONITOR", i18n.t("monitor_sub"))
+    ui.tip(ph["watch"])
+    action = ui.prompt_str(
+        i18n.t("monitor_action"),
+        default="hunt",
+        show_default=True,
+        empty_hint=ui.guide("[list|add|hunt]"),
+    ).lower()
+    if action not in ("list", "add", "hunt"):
+        action = "hunt"
+    try:
+        if action == "list":
+            from modules.watchlist import display_watchlist, list_watchlist
+
+            async def _wl():
+                await utils.init_db()
+                display_watchlist(await list_watchlist())
+
+            asyncio.run(_wl())
+        elif action == "add":
+            target = ui.prompt_target(example="@BlgFat | 5489297224")
+            labels = ui.prompt_str(i18n.t("watch_labels"), default="operator", show_default=True)
+            note = ui.prompt_str(
+                i18n.t("watch_note"), default="", empty_hint=ui.guide(i18n.t("empty_none"))
+            ) or None
+            conf = ui.prompt_str(i18n.t("watch_confidence"), default="high", show_default=True)
+            if conf not in ("low", "medium", "high"):
+                conf = "high"
+            label_list = [x.strip() for x in labels.split(",") if x.strip()]
+
+            async def _add():
+                from telethon.tl.types import User
+                from modules.watchlist import display_watchlist, list_watchlist, upsert_watch_user
+
+                await utils.init_db()
+
+                async def work(client):
+                    key = (
+                        int(target.strip())
+                        if re.fullmatch(r"-?\d{5,}", target.strip())
+                        else target
+                    )
+                    ent = await client.get_entity(key)
+                    if not isinstance(ent, User):
+                        ui.err("Target non è un User")
+                        return None
+                    return await upsert_watch_user(
+                        {
+                            "id": ent.id,
+                            "username": ent.username,
+                            "first_name": ent.first_name,
+                            "last_name": ent.last_name,
+                            "confidence": conf,
+                            "is_bot": bool(ent.bot),
+                        },
+                        source="menu_monitor",
+                        labels=label_list or ["operator"],
+                        note=note,
+                    )
+
+                row = await _with_client(work)
+                if row:
+                    ui.ok(f"Watchlist ← id={row['user_id']} @{row.get('username') or '-'}")
+                    display_watchlist(await list_watchlist())
+
+            asyncio.run(_add())
+        else:
+            pack = ui.prompt_str(
+                i18n.t("watch_hunt_pack"),
+                default="fraud",
+                show_default=True,
+                empty_hint=ui.guide(i18n.t("empty_none")),
+            ) or None
+            extra = ui.prompt_str(
+                i18n.t("watch_hunt_targets"),
+                default="",
+                empty_hint=ui.guide(i18n.t("empty_none")),
+            )
+            extras = [x.strip() for x in extra.split(",") if x.strip()]
+            max_soft = ui.prompt_int(i18n.t("watch_max_soft"), 20)
+            asyncio.run(
+                _run_watch_hunt(
+                    extra_targets=extras,
+                    pack=pack,
+                    max_soft=max_soft,
+                    message_limit=80,
+                    min_confidence="low",
+                    use_common_chats=True,
+                    use_dialogs=True,
+                    use_fingerprints=True,
+                    output=None,
+                    force_save=False,
+                    no_save=False,
+                )
+            )
+            if ui.prompt_yes_no(i18n.t("inv_offer_pivot"), default=False):
+                asyncio.run(
+                    _run_pivot(
+                        tool="sherlock",
+                        source=None,
+                        usernames=[],
+                        json_paths=[],
+                        limit=3,
+                        min_confidence="medium",
+                        include_bots=False,
+                        concurrency=1,
+                        delay=1.0,
+                        timeout=60,
+                        nsfw=False,
+                        output=None,
+                        force_save=True,
+                        no_save=False,
+                        extract_only=False,
+                    )
+                )
+    except Exception as e:
+        ui.err(i18n.t("error", e=e))
+
+
+def _menu_browse_cases():
+    from modules.investigation import display_cases, list_cases, show_case_detail
+
+    rows = list_cases()
+    display_cases(rows)
+    if not rows:
+        return
+    idx = ui.prompt_int("#", 1)
+    if 1 <= idx <= len(rows):
+        show_case_detail(rows[idx - 1])
+
+
+def _system_menu_loop() -> bool | None:
+    """Returns False if user wants full exit, True/None to return to main."""
+    while True:
+        ui.banner()
+        ui.show_system_menu()
+        choice = ui.prompt_choice(
+            i18n.t("choose_option"),
+            choices=["0", "11", "12", "13", "14"],
+            default="0",
+            guide_text="[0·11-14]",
+        )
+        if choice == "0":
+            return True
         if choice == "14":
             click.echo(CREDITS)
             click.pause(info=i18n.t("press_enter"))
             continue
-
         if choice == "12":
             ui.configure_env_wizard()
             click.pause(info=i18n.t("press_enter"))
             continue
-
         if choice == "13":
             ui.configure_language_wizard()
             click.pause(info=i18n.t("press_enter"))
             continue
-
         if choice == "11":
             try:
                 asyncio.run(_run_test_connection())
@@ -244,6 +474,25 @@ def menu():
                 ui.err(i18n.t("test_fail", e=e))
             click.pause(info=i18n.t("press_enter"))
             continue
+
+
+def _advanced_menu_loop() -> bool | None:
+    """Raw modules submenu. Returns False to quit app, True to main menu."""
+
+    while True:
+        ui.banner()
+        ui.show_advanced_menu()
+        choice = ui.prompt_choice(
+            i18n.t("choose_option"),
+            choices=[
+                "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+                "10", "15",
+            ],
+            default="6",
+            guide_text=i18n.t("guide_advanced"),
+        )
+        if choice == "0":
+            return True
 
         # --- 7 CYBERCRIME ---
         if choice == "7":
@@ -282,8 +531,7 @@ def menu():
                 ui.err(i18n.t("error", e=e))
             click.echo("")
             if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
-                ui.ok(i18n.t("goodbye"))
-                return
+                return True
             continue
 
         # --- 8 CHAIN ---
@@ -300,6 +548,9 @@ def menu():
             pick = 1 if single else ui.prompt_int(i18n.t("chain_pick"), 2)
             images_only = ui.prompt_yes_no(i18n.t("chain_images"), default=True)
             try:
+                from modules.investigation import new_case_dir
+
+                case_dir = new_case_dir(single or pack, kind="chain")
                 asyncio.run(
                     _run_osint_chain(
                         pack=pack,
@@ -311,15 +562,14 @@ def menu():
                         max_members=200,
                         media_files=8,
                         images_only=images_only,
-                        out_dir="output/osint_chain",
+                        out_dir=str(case_dir),
                     )
                 )
             except Exception as e:
                 ui.err(i18n.t("error", e=e))
             click.echo("")
             if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
-                ui.ok(i18n.t("goodbye"))
-                return
+                return True
             continue
 
         # --- 9 WATCHLIST ---
@@ -442,8 +692,7 @@ def menu():
                 ui.err(i18n.t("error", e=e))
             click.echo("")
             if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
-                ui.ok(i18n.t("goodbye"))
-                return
+                return True
             continue
 
         # --- 10 TRACK ---
@@ -495,8 +744,70 @@ def menu():
                 ui.err(i18n.t("error", e=e))
             click.echo("")
             if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
-                ui.ok(i18n.t("goodbye"))
-                return
+                return True
+            continue
+
+        # --- 15 PIVOT (Sherlock) ---
+        if choice == "15":
+            ph = ui.PLACEHOLDERS()
+            ui.section("PIVOT · SHERLOCK", i18n.t("pivot_sub"))
+            ui.tip(ph["pivot"])
+            mode = ui.prompt_str(
+                i18n.t("pivot_mode"),
+                default="db",
+                show_default=True,
+                empty_hint=ui.guide("[db|user|json]"),
+            ).lower()
+            usernames_cli: list[str] = []
+            json_paths: list[str] = []
+            source = None
+            if mode.startswith("u"):
+                raw = ui.prompt_str(
+                    i18n.t("pivot_usernames"),
+                    default="",
+                    empty_hint=ui.guide("user1,user2"),
+                )
+                usernames_cli = [x.strip() for x in raw.replace(";", ",").split(",") if x.strip()]
+            elif mode.startswith("j"):
+                jp = ui.prompt_str(
+                    i18n.t("pivot_json"),
+                    default="",
+                    empty_hint=ui.guide("output/people_hunt_….json"),
+                )
+                if jp:
+                    json_paths = [jp]
+            else:
+                source = ui.prompt_str(
+                    i18n.t("pivot_source"),
+                    default="",
+                    empty_hint=ui.guide("@group (optional filter)"),
+                ) or None
+            limit = ui.prompt_int(i18n.t("pivot_limit"), 3)
+            try:
+                asyncio.run(
+                    _run_pivot(
+                        tool="sherlock",
+                        source=source,
+                        usernames=usernames_cli,
+                        json_paths=json_paths,
+                        limit=limit,
+                        min_confidence="low",
+                        include_bots=False,
+                        concurrency=1,
+                        delay=1.0,
+                        timeout=60,
+                        nsfw=False,
+                        output=None,
+                        force_save=True,
+                        no_save=False,
+                        extract_only=False,
+                    )
+                )
+            except Exception as e:
+                ui.err(i18n.t("error", e=e))
+            click.echo("")
+            if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
+                return True
             continue
 
         # --- 1-6 modules that need a target ---
@@ -626,8 +937,7 @@ def menu():
 
         click.echo("")
         if not ui.prompt_yes_no(i18n.t("return_menu"), default=True):
-            ui.ok(i18n.t("goodbye"))
-            return
+            return True
 
 
 # ---------------------------------------------------------------------------
@@ -1411,9 +1721,8 @@ async def _run_osint_chain(
 )
 @click.option(
     "--out-dir",
-    default="output/osint_chain",
-    show_default=True,
-    help="Cartella dossier JSON/MD + media",
+    default=None,
+    help="Cartella dossier (default: output/cases/chain_<stamp>/)",
 )
 def chain_cmd(
     pack,
@@ -1428,6 +1737,10 @@ def chain_cmd(
     out_dir,
 ):
     """[8] Catena OSINT: discovery → members/people/intel → profile → media → dossier."""
+    if not out_dir:
+        from modules.investigation import new_case_dir
+
+        out_dir = str(new_case_dir(target or pack, kind="chain"))
     asyncio.run(
         _run_osint_chain(
             pack=pack,
@@ -1713,6 +2026,231 @@ def cybercrime(
             deep=deep,
         )
     )
+
+
+@cli.command("pivot")
+@click.option(
+    "--tool",
+    default="sherlock",
+    show_default=True,
+    type=click.Choice(["sherlock"], case_sensitive=False),
+    help="External pivot tool (Sherlock default; extensible)",
+)
+@click.option(
+    "--source",
+    "-s",
+    default=None,
+    help="Filter DB usernames by group/target substring (e.g. @publicgroup)",
+)
+@click.option(
+    "--username",
+    "-u",
+    "usernames",
+    multiple=True,
+    help="Username esplicito (ripetibile) — salta extract DB",
+)
+@click.option(
+    "--from-json",
+    "json_paths",
+    multiple=True,
+    help="JSON report PunkGram (people-hunt / dossier / chain)",
+)
+@click.option("--limit", "-l", default=10, show_default=True, help="Max usernames to pivot")
+@click.option(
+    "--min-confidence",
+    default="low",
+    show_default=True,
+    type=click.Choice(["low", "medium", "high"], case_sensitive=False),
+)
+@click.option("--include-bots", is_flag=True, default=False, help="Includi @ bot")
+@click.option("--concurrency", default=1, show_default=True, help="Sherlock paralleli")
+@click.option("--delay", default=1.0, show_default=True, help="Pausa secondi tra run")
+@click.option("--timeout", default=60, show_default=True, help="Timeout HTTP Sherlock (s)")
+@click.option("--nsfw", is_flag=True, default=False, help="Includi siti NSFW Sherlock")
+@click.option(
+    "--extract-only",
+    is_flag=True,
+    default=False,
+    help="Solo export usernames.txt (no Sherlock)",
+)
+@save_options()
+def pivot_cmd(
+    tool,
+    source,
+    usernames,
+    json_paths,
+    limit,
+    min_confidence,
+    include_bots,
+    concurrency,
+    delay,
+    timeout,
+    nsfw,
+    extract_only,
+    output,
+    force_save,
+    no_save,
+):
+    """[15] Pivot username → Sherlock (cross-platform enumeration)."""
+    asyncio.run(
+        _run_pivot(
+            tool=tool,
+            source=source,
+            usernames=list(usernames),
+            json_paths=list(json_paths),
+            limit=limit,
+            min_confidence=min_confidence,
+            include_bots=include_bots,
+            concurrency=concurrency,
+            delay=delay,
+            timeout=timeout,
+            nsfw=nsfw,
+            output=output,
+            force_save=force_save,
+            no_save=no_save,
+            extract_only=extract_only,
+        )
+    )
+
+
+async def _run_pivot(
+    *,
+    tool: str,
+    source,
+    usernames: list[str],
+    json_paths: list[str],
+    limit: int,
+    min_confidence: str,
+    include_bots: bool,
+    concurrency: int,
+    delay: float,
+    timeout: int,
+    nsfw: bool,
+    output,
+    force_save,
+    no_save,
+    extract_only: bool,
+):
+    from modules.sherlock_pivot import (
+        display_pivot,
+        export_pivot_csv,
+        find_sherlock,
+        run_sherlock_batch,
+        summarise_pivot,
+    )
+    from modules.username_extractor import (
+        display_extracted,
+        export_usernames_txt,
+        extract_usernames,
+        normalize_username,
+    )
+
+    ui.banner()
+    ui.section("PIVOT", i18n.t("pivot_sub"))
+    ui.tip(i18n.t("howto_pivot"))
+
+    await utils.init_db()
+
+    rows = []
+    if usernames:
+        for u in usernames:
+            nu = normalize_username(u)
+            if nu:
+                rows.append(
+                    {
+                        "username": nu,
+                        "confidence": "high",
+                        "sources": ["cli"],
+                        "source_count": 1,
+                        "contexts": [],
+                    }
+                )
+    else:
+        ui.step(1, 3 if not extract_only else 2, "Extract usernames")
+        rows = await extract_usernames(
+            source_filter=source,
+            min_confidence=min_confidence,
+            limit=limit,
+            include_bots=include_bots,
+            # When pivoting a specific report, don't flood with whole watchlist
+            include_watchlist=not bool(json_paths),
+            json_paths=json_paths or None,
+        )
+
+    display_extracted(rows)
+    if not rows:
+        return
+
+    stamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    out_dir = Path("output/pivot")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    txt_path = out_dir / f"usernames_{stamp}.txt"
+    export_usernames_txt(rows, txt_path)
+    ui.ok(i18n.t("pivot_usernames_saved", path=str(txt_path)))
+
+    if extract_only:
+        payload = {"scraped_at": datetime.utcnow().isoformat() + "Z", "usernames": rows}
+        ui.maybe_save_json(
+            payload,
+            str(out_dir / f"usernames_{stamp}.json"),
+            output=output,
+            force_save=True if force_save or output else True,
+            no_save=no_save,
+        )
+        return
+
+    if tool.lower() != "sherlock":
+        ui.err(f"Tool non supportato: {tool}")
+        return
+
+    if not find_sherlock():
+        ui.err(i18n.t("pivot_sherlock_missing"))
+        ui.tip("Install: pipx install sherlock-project   OR   pip install sherlock-project")
+        return
+
+    ui.step(2, 3, f"Sherlock × {len(rows)}")
+    names = [r["username"] for r in rows]
+    results = await run_sherlock_batch(
+        names,
+        concurrency=concurrency,
+        delay=delay,
+        timeout=timeout,
+        nsfw=nsfw,
+    )
+    display_pivot(results)
+
+    summary = summarise_pivot(results)
+    report = {
+        "scraped_at": datetime.utcnow().isoformat() + "Z",
+        "tool": "sherlock",
+        "source_filter": source,
+        "usernames_extracted": rows,
+        "results": results,
+        "summary": summary,
+    }
+    default_json = str(out_dir / f"pivot_results_{stamp}.json")
+    # Pivot results are the deliverable — save by default unless --no-save
+    do_save = not no_save
+    saved = False
+    if do_save:
+        saved = ui.maybe_save_json(
+            report,
+            default_json,
+            output=output,
+            force_save=True,
+            no_save=False,
+        )
+        json_path = Path(output or default_json)
+        csv_path = export_pivot_csv(summary, json_path.with_suffix(".csv"))
+        ui.ok(i18n.t("pivot_csv_saved", path=str(csv_path)))
+    elif force_save or output:
+        saved = ui.maybe_save_json(
+            report,
+            default_json,
+            output=output,
+            force_save=force_save,
+            no_save=no_save,
+        )
 
 
 @cli.group()

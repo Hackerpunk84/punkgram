@@ -1,6 +1,6 @@
 # PunkGram — Guida d’uso
 
-**Versione:** `v0.4.0-test` — chain · watchlist hunt · menu pipeline strutturale.
+**Versione:** `v0.4.1-test` — indagini guidate · cases · grafo HTML · Sherlock pivot.
 
 ## Video demo
 
@@ -25,33 +25,34 @@ Demo in **due parti**:
 ```bash
 cd punkgram
 source venv/bin/activate
-python punkgram.py          # menu interattivo (default → 8 CHAIN)
+python punkgram.py          # menu indagini (default → 1 Known target)
 python punkgram.py --help   # elenco comandi
 python punkgram.py <cmd> -h # flag di un comando
 ```
 
-All’avvio senza argomenti compare il logo ASCII **PunkGram** e il menu numerato organizzato per **workflow**.
+All’avvio senza argomenti compare il logo ASCII **PunkGram** e il menu **Indagini guidate**.
 
 ![Menu](screenshots/01-menu.png)
 
-### Menu — mappa rapida
+### Menu principale — indagini
 
-| # | Modulo | Quando usarlo |
-|---|--------|---------------|
-| 1–4 | PROFILE / MEMBERS / MESSAGES / MEDIA | Target già noto |
-| 5–6 | CHANNEL-INTEL / PEOPLE-HUNT | Membri nascosti / broadcast |
-| **7** | CYBERCRIME | Discovery per pack (fraud, ransomware, …) |
-| **8** | CHAIN | Pipeline automatica end-to-end + dossier |
-| **9** | WATCHLIST | Salva operatori e cerca ricomparse su canali soft |
-| **10** | TRACK | Fingerprint canale + ri-resolve dopo rename |
-| 11–14 | TEST / CONFIG / LANGUAGE / CREDITS | Sistema |
+| # | Voce | Quando usarlo |
+|---|------|---------------|
+| **1** | Known target | Hai già `@` / invite / titolo / id |
+| **2** | Discover | Non sai il canale: pack keyword → chain |
+| **3** | Monitor | Operatori in watchlist / ricomparse |
+| **4** | My cases | Riapri dossier e grafi HTML |
+| **5** | Advanced | Moduli singoli (power user) |
+| **9** | System | test / config / lingua / crediti |
 
-**Workflow consigliati (pannello verde nel menu):**
+Output tipico di 1/2: `output/cases/<slug>_<timestamp>/` con `manifest.json`, report JSON, `dossier.md`, grafo HTML.
 
-1. Target noto → `1 → 3 → 4`
-2. Membri nascosti → `5 → 6 → 10`
-3. Hunt strutturale → `7 → 8 → 9 hunt`
-4. Rintraccio operatori → `9 add` → `9 hunt`
+**Percorsi tipici:**
+
+1. Target noto → **1** (caso guidato end-to-end)
+2. Membri nascosti → **1** (auto intel + people-hunt)
+3. Superficie sconosciuta → **2 Discover**
+4. Rintraccio → **3 Monitor** → pivot opzionale
 
 ---
 
@@ -72,7 +73,7 @@ python punkgram.py lang it          # oppure: en
 
 **Sessioni isolate:** ogni processo clona `SESSION_NAME.session` in `sessions/<name>/run_<pid>_*.session`, lavora sul clone e synca l’auth alla canonica in uscita. Run precedenti/crash non bloccano più il SQLite Telethon.
 
-Verifica login dal menu **[11] TEST** (primo avvio: codice SMS / 2FA). Config wizard: **[12]**.
+Verifica login: menu **9 System → 11 TEST** (primo avvio: codice SMS / 2FA). Config: **9 → 12**.
 
 ![Setup](screenshots/03-setup.png)
 
@@ -323,9 +324,11 @@ python punkgram.py chain -p hacktivism --pick 3 --out-dir output/osint_chain/run
 | `--max-members` | `200` | Cap members |
 | `--media-files` | `8` | File media da scaricare |
 | `--images-only` / `--all-media` | images-only | Preferisci foto per EXIF/GPS |
-| `--out-dir` | `output/osint_chain` | Cartella dossier |
+| `--out-dir` | `output/cases/chain_<stamp>/` | Cartella dossier (case folder) |
 
-Output tipico: `output/osint_chain/<slug>/dossier_*.md` + JSON intermedi. Gli operatori high-confidence finiscono in **watchlist**.
+Output tipico: `output/cases/…/` con `manifest.json`, `dossier_*.md`, JSON intermedi + **grafo HTML** apribile nel browser. Gli operatori high-confidence finiscono in **watchlist**.
+
+Nei report terminal (people-hunt / channel-intel / watch-hunt / chain / indagine 1) trovi guida «Come leggere», legenda confidenza e path del grafo canale↔utente.
 
 ---
 
@@ -430,17 +433,57 @@ Rimuove solo i fingerprint spurii cybercrime→noise (stesso criterio dell’aut
 
 ---
 
-### Sistema
+### 15 — `pivot` (Sherlock)
+
+Pivot cross-platform degli `@` Telegram con **Sherlock** (metodologia [Hackers-Arise](https://hackers-arise.com/python-for-hackers-integrate-sherlock-into-your-telegram-osint-toolkit-for-automated-username-pivoting/)).
 
 ```bash
-python punkgram.py config          # wizard .env  (menu [12])
-python punkgram.py lang it         # UI italiana  (menu [13])
-python punkgram.py lang en
-python punkgram.py credits         # menu [14]
-python punkgram.py menu            # forza menu numerato
+# Username noti
+python punkgram.py pivot -u marik_crow -u DubaiMarquis --save
+
+# Estrae da DB (members / profiles / messages / watchlist), filtra per gruppo
+python punkgram.py pivot -s @publicgroup --limit 5 --save
+
+# Da report people-hunt / dossier
+python punkgram.py pivot --from-json output/people_hunt_NoName.json --limit 3 --save
+
+# Solo lista username (no Sherlock)
+python punkgram.py pivot --extract-only -s @gruppo --limit 50
 ```
 
-Il **TEST connessione** è disponibile dal menu **[11]** (mostra anche `run_id` della sessione isolata).
+| Flag | Default | Descrizione |
+|------|---------|-------------|
+| `-u`, `--username` | — | Username espliciti (ripetibile) |
+| `-s`, `--source` | — | Filtro substring su `group_target` / messaggi |
+| `--from-json` | — | JSON PunkGram (people / chain / dossier) |
+| `-l`, `--limit` | `10` | Max username |
+| `--min-confidence` | `low` | `low` / `medium` / `high` |
+| `--tool` | `sherlock` | Tool pivot (estensibile) |
+| `--concurrency` | `1` | Run paralleli |
+| `--delay` | `1.0` | Pausa tra username |
+| `--timeout` | `60` | Timeout HTTP Sherlock |
+| `--nsfw` | off | Includi siti NSFW |
+| `--extract-only` | off | Solo `usernames_*.txt` |
+
+Output: `output/pivot/usernames_*.txt` · `pivot_results_*.json` · `pivot_results_*.csv`.
+
+Richiede `sherlock` nel PATH (`pipx install sherlock-project`).
+
+---
+
+### Sistema
+
+Dal menu principale → **9 System**, oppure CLI:
+
+```bash
+python punkgram.py config          # wizard .env
+python punkgram.py lang it         # UI italiana
+python punkgram.py lang en
+python punkgram.py credits
+python punkgram.py menu            # menu indagini guidate
+```
+
+**TEST connessione** = System → 11 (mostra anche `run_id` della sessione isolata).
 
 ---
 
@@ -463,6 +506,7 @@ python punkgram.py watchlist list
 4. **people-hunt** — path API alternate per identità  
 5. **watchlist add** — salva creator/admin id  
 6. **track add** — firma per ri-resolve dopo rename  
+7. **pivot** — Sherlock sugli `@` trovati (`pivot --from-json …` o `-u`)  
 
 ```bash
 python punkgram.py profile -t 'NoName057(16)🇮🇹' --save

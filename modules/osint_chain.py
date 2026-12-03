@@ -40,24 +40,9 @@ def _target_ref(ch: dict) -> str:
 
 
 def _person_confidence(person: dict) -> str:
-    role = person.get("role") or ""
-    memb = person.get("membership") or ""
-    sources = set(person.get("sources") or [])
-    if person.get("source"):
-        sources.add(person["source"])
-    if role in ("creator", "admin") or memb == "confirmed":
-        return "high"
-    if sources & {
-        "mention",
-        "mention_id",
-        "invite_peek",
-        "forwards",
-        "reactions",
-        "get_participant",
-        "admins_filter",
-    }:
-        return "medium"
-    return "low"
+    from modules.report_guide import confidence_of
+
+    return confidence_of(person)
 
 
 def build_dossier(entry: dict) -> dict:
@@ -113,15 +98,28 @@ def export_dossier(dossier: dict, path: str | Path) -> Path:
     path.write_text(json.dumps(dossier, indent=2, ensure_ascii=False, default=str))
 
     md = path.with_suffix(".md")
+    ch = dossier.get("channel") or {}
+    ch_title = ch.get("title") if isinstance(ch, dict) else ch
     lines = [
-        f"# Operator dossier — {dossier.get('target')}",
+        f"# Dossier operatore — {dossier.get('target')}",
+        "",
+        "> Guida rapida: priorità agli utenti **ALTA** / confermati nel canale. "
+        "MEDIA = pista utile. BASSA = da verificare. "
+        "Apri il file `*_graph.html` per il grafo visuale.",
         "",
         f"- scraped_at: `{dossier.get('scraped_at')}`",
-        f"- channel: `{dossier.get('channel')}`",
-        f"- staff: **{len(dossier.get('staff') or [])}**",
-        f"- humans: **{len(dossier.get('humans') or [])}**",
-        f"- phones exposed: **{len(dossier.get('phones') or [])}**",
-        f"- GPS hits: **{len(dossier.get('gps') or [])}**",
+        f"- canale: `{ch_title}`",
+        f"- staff (admin/owner): **{len(dossier.get('staff') or [])}**",
+        f"- umani aggregati: **{len(dossier.get('humans') or [])}** "
+        f"(alta confidenza: **{len(dossier.get('humans_high') or [])}**)",
+        f"- telefoni esposti: **{len(dossier.get('phones') or [])}**",
+        f"- hit GPS: **{len(dossier.get('gps') or [])}**",
+        "",
+        "## Cosa significa",
+        "",
+        "- **Staff** = owner/admin se la lista è esposta.",
+        "- **Humans** = persone trovate via path alternate (mention, peek, forward…).",
+        "- **Confidenza ALTA** = da monitorare subito (watchlist).",
         "",
         "## Staff",
     ]
@@ -130,26 +128,26 @@ def export_dossier(dossier: dict, path: str | Path) -> Path:
             f"- `{s.get('role')}` id=`{s.get('id')}` "
             f"@{s.get('username') or '-'} {s.get('first_name') or ''}"
         )
-    lines += ["", "## Humans / operators"]
+    lines += ["", "## Umani / operatori (per confidenza)"]
     for h in (dossier.get("humans") or [])[:30]:
         lines.append(
-            f"- [{h.get('confidence') or '?'}] id=`{h.get('id')}` @{h.get('username') or '-'} "
-            f"role={h.get('role')} membership={h.get('membership') or '-'} "
-            f"src={h.get('sources') or h.get('source')}"
+            f"- **[{h.get('confidence') or '?'}]** id=`{h.get('id')}` @{h.get('username') or '-'} "
+            f"ruolo={h.get('role')} membership={h.get('membership') or '-'} "
+            f"fonti={h.get('sources') or h.get('source')}"
         )
-    lines += ["", "## Profiles"]
+    lines += ["", "## Profili"]
     for p in dossier.get("profiles") or []:
         lines.append(
             f"- {p.get('handle')} phone=`{p.get('phone')}` "
             f"last={p.get('last_seen')} bio={(p.get('bio') or '')[:80]!r}"
         )
-    lines += ["", "## Pivots"]
+    lines += ["", "## Pivot"]
     for piv in (dossier.get("pivots") or [])[:20]:
         lines.append(f"- {piv.get('kind')}: {piv.get('value')}")
     lines += ["", "## GPS"]
     for g in dossier.get("gps") or []:
         lines.append(f"- {g}")
-    lines += ["", "## Notes"]
+    lines += ["", "## Note"]
     for n in dossier.get("notes") or []:
         lines.append(f"- {n}")
     md.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -409,17 +407,70 @@ async def run_osint_chain(
         report["entries"].append(entry)
         report["dossiers"].append(dossier)
 
-    (out / "chain_report.json").write_text(
+    chain_json = out / "chain_report.json"
+    chain_json.write_text(
         json.dumps(report, indent=2, ensure_ascii=False, default=str)
     )
+    try:
+        from modules.graph_export import maybe_export_graph
+        from modules.report_guide import print_howto
+
+        print_howto("chain")
+        gpath = maybe_export_graph(report, chain_json)
+        if gpath:
+            ui.ok(f"Grafo interattivo → {gpath}")
+    except Exception as e:
+        ui.tip(f"graph export skipped: {type(e).__name__}: {e}")
+
     ui.report_begin("OSINT CHAIN")
     print(f"targets={len(report['entries'])} pack={pack}")
     for d in report["dossiers"]:
         print(
             f"  {d.get('target')}: staff={len(d.get('staff') or [])} "
             f"humans={len(d.get('humans') or [])} "
+            f"high={len(d.get('humans_high') or [])} "
             f"phones={len(d.get('phones') or [])} gps={len(d.get('gps') or [])}"
         )
     ui.report_end()
     ui.ok(f"Chain saved → {out}/")
+
+    # Case manifest when writing under output/cases/
+    try:
+        if "cases" in out.parts:
+            from modules.investigation import write_manifest
+
+            high = sum(len(d.get("humans_high") or []) for d in report.get("dossiers") or [])
+            people_n = sum(len(d.get("humans") or []) for d in report.get("dossiers") or [])
+            artifacts = {"chain_report": str(chain_json)}
+            for p in out.glob("dossier_*.md"):
+                artifacts["dossier_md"] = str(p)
+                break
+            for p in list(out.glob("*graph*.html")) + list(out.glob("chain_report.html")):
+                artifacts["graph"] = str(p)
+                break
+            write_manifest(
+                out,
+                {
+                    "target": target or f"pack:{pack}",
+                    "kind": "chain",
+                    "surface": "multi",
+                    "created_at": scraped_at,
+                    "steps": ["cybercrime", "chain", "dossier", "watchlist"],
+                    "notes": report.get("notes") or [],
+                    "artifacts": artifacts,
+                    "counts": {
+                        "people": people_n,
+                        "high": high,
+                        "medium": 0,
+                        "low": 0,
+                        "confirmed": 0,
+                        "members": 0,
+                    },
+                    "pack": pack,
+                    "entries": len(report.get("entries") or []),
+                },
+            )
+    except Exception as e:
+        ui.tip(f"case manifest skipped: {type(e).__name__}: {e}")
+
     return report

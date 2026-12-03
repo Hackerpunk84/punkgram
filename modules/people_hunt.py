@@ -1405,11 +1405,21 @@ async def gather_people_hunt(
 
 def display_people_hunt(report: dict):
     """Rich report for people-hunt results."""
+    from modules.report_guide import (
+        confidence_label,
+        confidence_of,
+        print_howto,
+        print_legend_people,
+        print_people_summary,
+        source_label,
+    )
+
     ch = report.get("channel") or {}
     ui.report_begin(
         "PEOPLE-HUNT",
         subtitle=str(ch.get("title") or report.get("queried_target") or ""),
     )
+    print_howto("people")
     console.print(
         Panel(
             f"[bold cyan]People Hunt: {ch.get('title') or report.get('queried_target')}[/bold cyan]\n"
@@ -1422,6 +1432,9 @@ def display_people_hunt(report: dict):
     )
 
     import i18n
+
+    print_legend_people()
+    print_people_summary(report.get("people") or [])
 
     # API status matrix
     st = Table(title=i18n.t("tbl_api_status"), box=box.ROUNDED)
@@ -1486,8 +1499,19 @@ def display_people_hunt(report: dict):
         ui.report_end()
         return
 
+    # Sort: high confidence / confirmed first
+    ranked = sorted(
+        people,
+        key=lambda m: (
+            {"high": 0, "medium": 1, "low": 2}.get(confidence_of(m), 9),
+            0 if m.get("membership") == "confirmed" else 1,
+            0 if m.get("role") in ("creator", "admin") else 1,
+        ),
+    )
+
     table = Table(title=i18n.t("tbl_people", n=len(people)), box=box.ROUNDED)
     table.add_column("#", style="dim", width=4, justify="right")
+    table.add_column(i18n.t("th_confidence"), style="bold", width=8)
     table.add_column(i18n.t("th_role"), style="magenta", width=10)
     table.add_column(i18n.t("th_in"), style="green", width=5)
     table.add_column(i18n.t("th_id"), style="cyan")
@@ -1496,7 +1520,7 @@ def display_people_hunt(report: dict):
     table.add_column(i18n.t("th_sources"), style="dim")
     table.add_column(i18n.t("th_about"), style="white")
 
-    for i, m in enumerate(people[:60], 1):
+    for i, m in enumerate(ranked[:60], 1):
         uname = f"@{m['username']}" if m.get("username") else "-"
         name = f"{m.get('first_name', '')} {m.get('last_name', '')}".strip() or (
             m.get("title") or "-"
@@ -1506,17 +1530,27 @@ def display_people_hunt(report: dict):
             about = (m["full"].get("about") or "")[:40]
         memb = m.get("membership") or "-"
         memb_s = {"confirmed": "✔", "unconfirmed": "?", "false": "✖"}.get(memb, memb[:1])
+        conf = confidence_of(m)
+        conf_s = {
+            "high": f"[green]{confidence_label(conf)}[/green]",
+            "medium": f"[yellow]{confidence_label(conf)}[/yellow]",
+            "low": f"[dim]{confidence_label(conf)}[/dim]",
+        }.get(conf, conf)
+        raw_sources = m.get("sources") or ([m.get("source")] if m.get("source") else ["?"])
+        src_txt = ",".join(source_label(str(s))[:18] for s in raw_sources[:2])
         table.add_row(
             str(i),
+            conf_s,
             str(m.get("role") or "?"),
             memb_s,
             str(m.get("id")),
             uname,
             name[:28],
-            ",".join((m.get("sources") or [m.get("source") or "?"])[:3]),
+            src_txt,
             about or "-",
         )
     console.print(table)
     if len(people) > 60:
         console.print(f"[dim]… altri {len(people) - 60} in JSON.[/dim]")
+    console.print(f"[dim]{i18n.t('open_graph_hint')}[/dim]")
     ui.report_end()

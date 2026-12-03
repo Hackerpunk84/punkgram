@@ -383,6 +383,7 @@ async def gather_channel_intel(
 def display_channel_intel(report: dict):
     """Rich terminal report for advanced channel intel."""
     import i18n
+    from modules.report_guide import print_howto
 
     ch = report.get("channel") or {}
     restr = report.get("restrictions") or {}
@@ -390,14 +391,27 @@ def display_channel_intel(report: dict):
         "CHANNEL-INTEL",
         subtitle=str(ch.get("title") or report.get("queried_target") or ""),
     )
+    print_howto("intel")
+    surface = (
+        "⚠ members hidden — use People-Hunt"
+        if restr.get("members_hidden")
+        else "member list may be available"
+    )
+    if i18n.get_lang() == "it":
+        surface = (
+            "⚠ lista iscritti nascosta — usa People-Hunt"
+            if restr.get("members_hidden")
+            else "lista iscritti forse disponibile"
+        )
     console.print(
         Panel(
-            f"[bold cyan]Channel Intel (advanced): {ch.get('title') or report.get('queried_target')}[/bold cyan]\n"
+            f"[bold cyan]Channel Intel: {ch.get('title') or report.get('queried_target')}[/bold cyan]\n"
             f"id={ch.get('id')}  ·  username={ch.get('username') or 'None'}  ·  "
             f"broadcast={ch.get('broadcast')}  ·  megagroup={ch.get('megagroup')}\n"
             f"subscribers≈{ch.get('participants_count')}  ·  "
             f"can_view_participants={restr.get('can_view_participants')}  ·  "
-            f"members_hidden={restr.get('members_hidden')}",
+            f"members_hidden={restr.get('members_hidden')}\n"
+            f"[yellow]{surface}[/yellow]",
             border_style="magenta",
         )
     )
@@ -495,5 +509,6 @@ def display_channel_intel(report: dict):
                 f"@{r['username']}" if r.get("username") else "-",
                 kind,
             )
-        console.print(rt)
+            console.print(rt)
+    console.print(f"[dim]{i18n.t('open_graph_hint')}[/dim]")
     ui.report_end()
