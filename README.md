@@ -364,4 +364,4 @@ Author: **@hackerpunk2019 — PhD Curzi Fernando L.**
 Blog: [https://hackerpunk.it](https://hackerpunk.it)  
 GitHub: [https://github.com/hackerpunk2019/punkgram](https://github.com/hackerpunk2019/punkgram)
 
-Metodologia di riferimento: toolkit OSINT Telegram (Hackers-Arise).
+toolkit OSINT Telegram.
