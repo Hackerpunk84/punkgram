@@ -79,7 +79,7 @@ LANGUAGE=en
 |---|------|----------|
 | **1** Known target | You already have a channel/group/user → full case |
 | **2** Discover | No seed → keyword pack (fraud, hacktivism…) → chain |
-| **3** Monitor | Operators on watchlist → reappearance hunt |
+| **3** Monitor | Watch operators — **1** list · **2** save · **3** find again · **4** deep hunt |
 | **4** My cases | Reopen dossiers / graphs |
 | **5** Advanced | One module at a time |
 | **6** Guides | In-tool playbooks (“where do I start?”) |

@@ -471,137 +471,275 @@ def _menu_investigate_discovery():
     _safe_run_investigation("discover", _run)
 
 
-def _menu_monitor_operators():
-    """Plain-language watchlist monitor."""
-    from modules.research_guide import print_playbook
+def _monitor_show_submenu(count: int) -> None:
+    """Numbered Monitor submenu — plain language, not list|add|hunt jargon."""
+    from rich.table import Table
+    from rich import box as rbox
 
-    ph = ui.PLACEHOLDERS()
-    ui.section(i18n.t("act_monitor"), i18n.t("monitor_sub"))
-    print_playbook("monitor")
-    ui.tip(ph["watch"])
-    action = ui.prompt_str(
-        i18n.t("monitor_action"),
-        default="hunt",
-        show_default=True,
-        empty_hint=ui.guide("[list|add|hunt]"),
-    ).lower()
-    if action not in ("list", "add", "hunt"):
-        ui.err(i18n.t("input_action_bad", allowed="list|add|hunt"))
-        return
-    try:
-        if action == "list":
-            from modules.watchlist import display_watchlist, list_watchlist
+    ui.tip(i18n.t("monitor_status", n=count))
+    if count == 0:
+        ui.warn(i18n.t("monitor_empty"))
+    else:
+        ui.tip(i18n.t("monitor_howto"))
 
-            async def _wl():
-                await utils.init_db()
-                display_watchlist(await list_watchlist())
-
-            asyncio.run(_wl())
-        elif action == "add":
-            target = ui.prompt_target_gated(example="@BlgFat | 5489297224")
-            if not target:
-                return
-            labels = ui.prompt_str(i18n.t("watch_labels"), default="operator", show_default=True)
-            note = ui.prompt_str(
-                i18n.t("watch_note"), default="", empty_hint=ui.guide(i18n.t("empty_none"))
-            ) or None
-            from modules.input_gate import validate_confidence
-
-            conf_raw = ui.prompt_str(
-                i18n.t("watch_confidence"), default="high", show_default=True
+    t = Table(
+        box=rbox.ROUNDED,
+        show_header=True,
+        header_style="bold cyan",
+        border_style="cyan",
+        title=f"[bold cyan]{i18n.t('act_monitor')}[/bold cyan]",
+        expand=True,
+        pad_edge=True,
+        padding=(0, 1),
+    )
+    t.add_column("#", style="bold cyan", justify="right", width=3)
+    t.add_column(i18n.t("monitor_action"), style="bold white", min_width=22)
+    t.add_column(i18n.t("col_desc"), style="white", ratio=1, overflow="fold")
+    rows = (
+        ("1", "monitor_opt_1", "monitor_desc_1", count > 0),
+        ("2", "monitor_opt_2", "monitor_desc_2", True),
+        ("3", "monitor_opt_3", "monitor_desc_3", count > 0),
+        ("4", "monitor_opt_4", "monitor_desc_4", count > 0),
+        ("0", "monitor_opt_0", "menu_back", True),
+    )
+    for num, name_k, desc_k, enabled in rows:
+        if enabled:
+            style_num = (
+                f"[bold bright_green]{num}[/bold bright_green]"
+                if num in ("2", "3")
+                else num
             )
-            conf_r = validate_confidence(conf_raw)
-            if not conf_r.ok:
-                ui.err(conf_r.error or i18n.t("input_abort_search"))
-                return
-            conf = str(conf_r.value)
-            label_list = [x.strip() for x in labels.split(",") if x.strip()]
-
-            async def _add():
-                from telethon.tl.types import User
-                from modules.watchlist import display_watchlist, list_watchlist, upsert_watch_user
-
-                await utils.init_db()
-
-                async def work(client):
-                    key = (
-                        int(target.strip())
-                        if re.fullmatch(r"-?\d{5,}", target.strip())
-                        else target
-                    )
-                    ent = await client.get_entity(key)
-                    if not isinstance(ent, User):
-                        ui.err("Target non è un User")
-                        return None
-                    return await upsert_watch_user(
-                        {
-                            "id": ent.id,
-                            "username": ent.username,
-                            "first_name": ent.first_name,
-                            "last_name": ent.last_name,
-                            "confidence": conf,
-                            "is_bot": bool(ent.bot),
-                        },
-                        source="menu_monitor",
-                        labels=label_list or ["operator"],
-                        note=note,
-                    )
-
-                row = await _with_client(work)
-                if row:
-                    ui.ok(f"Watchlist ← id={row['user_id']} @{row.get('username') or '-'}")
-                    display_watchlist(await list_watchlist())
-
-            asyncio.run(_add())
+            t.add_row(style_num, i18n.t(name_k), i18n.t(desc_k))
         else:
-            pack = ui.prompt_str(
-                i18n.t("watch_hunt_pack"),
-                default="fraud",
-                show_default=True,
-                empty_hint=ui.guide(i18n.t("empty_none")),
-            ) or None
-            extra = ui.prompt_str(
-                i18n.t("watch_hunt_targets"),
+            t.add_row(
+                f"[dim]{num}[/dim]",
+                f"[dim]{i18n.t(name_k)}[/dim]",
+                f"[dim]—[/dim]",
+            )
+    ui.console.print(t)
+
+
+async def _monitor_count() -> int:
+    from modules.watchlist import list_watchlist
+
+    await utils.init_db()
+    return len(await list_watchlist())
+
+
+def _monitor_list() -> None:
+    from modules.watchlist import display_watchlist, list_watchlist
+
+    async def _wl():
+        await utils.init_db()
+        only_high = ui.prompt_yes_no(i18n.t("monitor_filter_high"), default=False)
+        rows = await list_watchlist(
+            min_confidence="medium" if only_high else "low"
+        )
+        if only_high:
+            # medium filter still includes high/confirmed; tighten to high+confirmed
+            rank = {"high": 0, "confirmed": 0, "medium": 1, "low": 2}
+            rows = [r for r in rows if rank.get(r.get("confidence") or "low", 9) == 0]
+        if not rows:
+            ui.warn(i18n.t("monitor_empty"))
+            return
+        display_watchlist(rows)
+
+    asyncio.run(_wl())
+
+
+def _monitor_add_loop() -> bool:
+    """Guided add — only @/id required. Returns True if at least one saved."""
+    from modules.watchlist import (
+        WatchResolveError,
+        display_watchlist,
+        list_watchlist,
+        resolve_watch_person,
+        upsert_watch_user,
+    )
+
+    saved_any = False
+    while True:
+        ui.tip(i18n.t("monitor_add_prompt"))
+        target = ui.prompt_target_gated(example="@SomeOp | 217556109")
+        if not target:
+            return saved_any
+
+        async def _add_one():
+            await utils.init_db()
+
+            async def work(client):
+                try:
+                    person = await resolve_watch_person(
+                        client, target, confidence="high"
+                    )
+                except WatchResolveError as e:
+                    ui.err(str(e))
+                    return None
+                via = person.pop("via", None)
+                if via and str(via).startswith("local"):
+                    ui.warn(
+                        f"Resolved via {via} "
+                        "(Telegram resolve skipped/blocked)"
+                    )
+                return await upsert_watch_user(
+                    person,
+                    source="menu_monitor",
+                    labels=["operator"],
+                    note=None,
+                )
+
+            return await _with_client(work)
+
+        row = asyncio.run(_add_one())
+        if row:
+            saved_any = True
+            ui.ok(
+                i18n.t(
+                    "monitor_add_ok",
+                    id=row["user_id"],
+                    user=row.get("username") or "-",
+                )
+            )
+        if not ui.prompt_yes_no(i18n.t("monitor_add_another"), default=False):
+            break
+    if saved_any:
+        async def _show():
+            await utils.init_db()
+            display_watchlist(await list_watchlist(min_confidence="high"))
+
+        asyncio.run(_show())
+    return saved_any
+
+
+def _monitor_run_hunt(*, deep: bool = False) -> None:
+    """Quick = dialogs only; deep = optional pack + extras + fingerprints."""
+    if deep:
+        ui.tip(i18n.t("monitor_hunt_deep_tip"))
+        pack = (
+            ui.prompt_str(
+                i18n.t("monitor_hunt_pack"),
                 default="",
                 empty_hint=ui.guide(i18n.t("empty_none")),
             )
-            extras = [x.strip() for x in extra.split(",") if x.strip()]
-            max_soft = ui.prompt_int(i18n.t("watch_max_soft"), 20)
-            asyncio.run(
-                _run_watch_hunt(
-                    extra_targets=extras,
-                    pack=pack,
-                    max_soft=max_soft,
-                    message_limit=80,
-                    min_confidence="low",
-                    use_common_chats=True,
-                    use_dialogs=True,
-                    use_fingerprints=True,
-                    output=None,
-                    force_save=False,
-                    no_save=False,
-                )
+            or None
+        )
+        extra = ui.prompt_str(
+            i18n.t("monitor_hunt_extra"),
+            default="",
+            empty_hint=ui.guide(i18n.t("empty_none")),
+        )
+        extras = [x.strip() for x in extra.split(",") if x.strip()]
+        max_soft = ui.prompt_int(i18n.t("monitor_hunt_max"), 15)
+        use_fp = True
+        use_common = True
+        min_conf = "medium"
+        msg_limit = 60
+    else:
+        max_soft = 8
+        ui.tip(i18n.t("monitor_hunt_quick_tip", n=max_soft))
+        pack = None
+        extras = []
+        use_fp = False
+        use_common = True
+        min_conf = "high"
+        msg_limit = 40
+
+    asyncio.run(
+        _run_watch_hunt(
+            extra_targets=extras,
+            pack=pack,
+            max_soft=max_soft,
+            message_limit=msg_limit,
+            min_confidence=min_conf,
+            use_common_chats=use_common,
+            use_dialogs=True,
+            use_fingerprints=use_fp,
+            output=None,
+            force_save=True,
+            no_save=False,
+        )
+    )
+    ui.ok(i18n.t("monitor_hunt_done"))
+    if ui.prompt_yes_no(i18n.t("inv_offer_pivot"), default=False):
+        asyncio.run(
+            _run_pivot(
+                tool="sherlock",
+                source=None,
+                usernames=[],
+                json_paths=[],
+                limit=3,
+                min_confidence="medium",
+                include_bots=False,
+                concurrency=1,
+                delay=1.0,
+                timeout=60,
+                nsfw=False,
+                output=None,
+                force_save=True,
+                no_save=False,
+                extract_only=False,
             )
-            if ui.prompt_yes_no(i18n.t("inv_offer_pivot"), default=False):
-                asyncio.run(
-                    _run_pivot(
-                        tool="sherlock",
-                        source=None,
-                        usernames=[],
-                        json_paths=[],
-                        limit=3,
-                        min_confidence="medium",
-                        include_bots=False,
-                        concurrency=1,
-                        delay=1.0,
-                        timeout=60,
-                        nsfw=False,
-                        output=None,
-                        force_save=True,
-                        no_save=False,
-                        extract_only=False,
-                    )
+        )
+
+
+def _menu_monitor_operators():
+    """Guided Monitor (menu 3): see list · save · find again."""
+    from modules.research_guide import print_brief
+
+    ui.section(i18n.t("act_monitor"), i18n.t("monitor_sub"))
+    try:
+        print_brief("monitor")
+    except Exception:
+        pass
+
+    try:
+        while True:
+            count = asyncio.run(_monitor_count())
+            _monitor_show_submenu(count)
+            if count == 0:
+                choice = ui.prompt_choice(
+                    i18n.t("choose_option"),
+                    choices=["0", "2"],
+                    default="2",
+                    guide_text="[0·2 · default 2]",
                 )
+            else:
+                choice = ui.prompt_choice(
+                    i18n.t("choose_option"),
+                    choices=["0", "1", "2", "3", "4"],
+                    default="3",
+                    guide_text=i18n.t("monitor_guide"),
+                )
+            if choice == "0":
+                return
+            if choice == "1":
+                if count == 0:
+                    ui.warn(i18n.t("monitor_empty"))
+                else:
+                    _monitor_list()
+            elif choice == "2":
+                saved = _monitor_add_loop()
+                if saved and ui.prompt_yes_no(
+                    i18n.t("monitor_offer_hunt"), default=True
+                ):
+                    _monitor_run_hunt(deep=False)
+            elif choice == "3":
+                if count == 0:
+                    ui.warn(i18n.t("monitor_empty"))
+                    if ui.prompt_yes_no(
+                        i18n.t("monitor_need_save_first"), default=True
+                    ):
+                        saved = _monitor_add_loop()
+                        if saved:
+                            _monitor_run_hunt(deep=False)
+                else:
+                    _monitor_run_hunt(deep=False)
+            elif choice == "4":
+                if count == 0:
+                    ui.warn(i18n.t("monitor_empty"))
+                else:
+                    _monitor_run_hunt(deep=True)
+            # Loop back to Monitor submenu until user picks 0
     except Exception as e:
         ui.err(i18n.t("error", e=e))
 
@@ -832,34 +970,32 @@ def _advanced_menu_loop() -> bool | None:
                     label_list = [x.strip() for x in labels.split(",") if x.strip()]
 
                     async def _add():
-                        from telethon.tl.types import User
                         from modules.watchlist import (
+                            WatchResolveError,
                             display_watchlist,
                             list_watchlist,
+                            resolve_watch_person,
                             upsert_watch_user,
                         )
 
                         await utils.init_db()
 
                         async def work(client):
-                            key = (
-                                int(target.strip())
-                                if re.fullmatch(r"-?\d{5,}", target.strip())
-                                else target
-                            )
-                            ent = await client.get_entity(key)
-                            if not isinstance(ent, User):
-                                ui.err("Target non è un User")
+                            try:
+                                person = await resolve_watch_person(
+                                    client, target, confidence=conf
+                                )
+                            except WatchResolveError as e:
+                                ui.err(str(e))
                                 return None
+                            via = person.pop("via", None)
+                            if via and str(via).startswith("local"):
+                                ui.warn(
+                                    f"Resolved via {via} "
+                                    "(Telegram resolve skipped/blocked)"
+                                )
                             return await upsert_watch_user(
-                                {
-                                    "id": ent.id,
-                                    "username": ent.username,
-                                    "first_name": ent.first_name,
-                                    "last_name": ent.last_name,
-                                    "confidence": conf,
-                                    "is_bot": bool(ent.bot),
-                                },
+                                person,
                                 source="menu_add",
                                 labels=label_list or ["operator"],
                                 note=note,
@@ -2032,35 +2168,32 @@ def watchlist_list(min_confidence):
     type=click.Choice(["low", "medium", "high"]),
 )
 def watchlist_add(target, label, note, confidence):
-    """Aggiunge un @user / id numerico alla watchlist."""
+    """Add @user / numeric id to the watchlist."""
     target = resolve_target(target)
 
     async def _run():
-        from telethon.tl.types import User
-
-        from modules.watchlist import display_watchlist, list_watchlist, upsert_watch_user
+        from modules.watchlist import (
+            WatchResolveError,
+            display_watchlist,
+            list_watchlist,
+            resolve_watch_person,
+            upsert_watch_user,
+        )
 
         ui.banner()
         await utils.init_db()
 
         async def work(client):
-            key = (
-                int(target.strip())
-                if re.fullmatch(r"-?\d{5,}", target.strip())
-                else target
-            )
-            ent = await client.get_entity(key)
-            if not isinstance(ent, User):
-                ui.err("Target non è un User — serve @username o user id")
+            try:
+                person = await resolve_watch_person(
+                    client, target, confidence=confidence
+                )
+            except WatchResolveError as e:
+                ui.err(str(e))
                 return None
-            person = {
-                "id": ent.id,
-                "username": ent.username,
-                "first_name": ent.first_name,
-                "last_name": ent.last_name,
-                "confidence": confidence,
-                "is_bot": bool(ent.bot),
-            }
+            via = person.pop("via", None)
+            if via and str(via).startswith("local"):
+                ui.warn(f"Resolved via {via} (Telegram resolve skipped/blocked)")
             return await upsert_watch_user(
                 person,
                 source="cli_add",
@@ -2070,7 +2203,7 @@ def watchlist_add(target, label, note, confidence):
 
         row = await _with_client(work)
         if not row:
-            return
+            raise click.ClickException(i18n.t("input_abort_search"))
         ui.ok(
             f"Watchlist ← id={row['user_id']} "
             f"@{row.get('username') or '-'} reappeared={row.get('reappeared')}"

@@ -144,26 +144,26 @@ _PLAYBOOKS: dict[str, dict[str, dict[str, str]]] = {
             "title": "Playbook · Monitor / re-find",
             "body": (
                 "[bold]When[/bold]: you already have operator ids or @ worth tracking.\n\n"
-                "[bold]Recommended sequence[/bold]\n"
-                "  1. Menu [cyan]3[/cyan] → [green]add[/green] HIGH / confirmed operators (id works even without @)\n"
-                "  2. [green]hunt[/green] on soft packs / known megagroups — HIT = reappearance lead\n"
-                "  3. Profile the HIT user; Track the channel where they showed up\n"
-                "  4. Optional Sherlock pivot on their @\n"
-                "  5. Keep cases in menu [cyan]4[/cyan] for audit trail\n\n"
-                "[bold]Do not[/bold]: flood hunt on huge packs every minute — respect FloodWait and rate limits."
+                "[bold]In menu [cyan]3[/cyan][/bold]\n"
+                "  [green]2[/green] Save an operator (@ or numeric id — prefer id if FloodWait)\n"
+                "  [green]3[/green] Find them again (quick) — soft groups in your dialogs\n"
+                "  [green]4[/green] Deep hunt — optional pack / extra megagroups\n"
+                "  [green]1[/green] See who you're watching\n\n"
+                "[bold]After HITs[/bold]: Profile the user; Track the channel; optional Sherlock pivot.\n"
+                "[bold]Do not[/bold]: hammer deep hunt on huge packs — respect FloodWait."
             ),
         },
         "it": {
             "title": "Playbook · Monitor / rintraccio",
             "body": (
                 "[bold]Quando[/bold]: hai già id o @ operatori da seguire.\n\n"
-                "[bold]Sequenza consigliata[/bold]\n"
-                "  1. Menu [cyan]3[/cyan] → [green]add[/green] operatori ALTA / confermati (l’id basta anche senza @)\n"
-                "  2. [green]hunt[/green] su pack soft / megagroup noti — HIT = ricomparsa utile\n"
-                "  3. Profile sull’utente HIT; Track sul canale dove è ricomparso\n"
-                "  4. Pivot Sherlock opzionale sul suo @\n"
-                "  5. Conserva i casi in menu [cyan]4[/cyan] come audit trail\n\n"
-                "[bold]Non[/bold]: martellare hunt su pack enormi — rispetta FloodWait e rate limit."
+                "[bold]Nel menu [cyan]3[/cyan][/bold]\n"
+                "  [green]2[/green] Salva un operatore (@ o id numerico — preferisci id se FloodWait)\n"
+                "  [green]3[/green] Trovali di nuovo (rapido) — gruppi soft nei tuoi dialog\n"
+                "  [green]4[/green] Caccia approfondita — pack opzionale / megagroup extra\n"
+                "  [green]1[/green] Vedi chi stai seguendo\n\n"
+                "[bold]Dopo gli HIT[/bold]: Profile sull’utente; Track sul canale; pivot Sherlock opzionale.\n"
+                "[bold]Non[/bold]: martellare la caccia approfondita su pack enormi — rispetta FloodWait."
             ),
         },
     },
@@ -249,12 +249,12 @@ _BRIEFS: dict[str, dict[str, str]] = {
     },
     "monitor": {
         "en": (
-            "[bold]Brief[/bold]: add HIGH operators → hunt reappearances → profile HITs. "
-            "Full guide: menu [cyan]6 GUIDES[/cyan]."
+            "[bold]Brief[/bold]: [green]2[/green] Save → [green]3[/green] Find again → read HITs. "
+            "Full guide: menu [cyan]6[/cyan]."
         ),
         "it": (
-            "[bold]Brief[/bold]: aggiungi operatori ALTA → hunt ricomparse → profile sugli HIT. "
-            "Guida completa: menu [cyan]6 GUIDE[/cyan]."
+            "[bold]Brief[/bold]: [green]2[/green] Salva → [green]3[/green] Trova di nuovo → leggi gli HIT. "
+            "Guida: menu [cyan]6[/cyan]."
         ),
     },
 }

@@ -841,16 +841,19 @@ async def resolve_entity(client: TelegramClient, target: str | int, *, join_invi
         )
         raise ValueError(f"Ambiguous dialog title: {target} → {opts}")
 
-    flood_note = " (FloodWait — riprova più tardi o usa id numerico)" if flood_hit else ""
+    flood_note = " (FloodWait — retry later or use numeric id)" if flood_hit else ""
     console.print(
-        f"[red] Impossibile risolvere '{target}'{flood_note}.[/red]\n"
-        f"[yellow] Lo @username pubblico può essere stato rimosso/migrato "
-        f"(es. @noname05716 non esiste più).[/yellow]\n"
-        f"[yellow] Opzioni:[/yellow]\n"
-        f"  1) Apri Telegram, entra nel canale, poi: -t 'NoName057(16)'\n"
-        f"  2) Usa link invito privato: -t 'https://t.me/+HASH'\n"
-        f"  3) Usa id numerico se lo conosci: -t -100xxxxxxxxxx\n"
-        f"[dim] Tentativi: {', '.join(candidates)} | last_error={last_err}[/dim]"
+        f"[red] Cannot resolve '{target}'{flood_note}.[/red]\n"
+        f"[yellow] Public @username may have been removed/migrated "
+        f"(e.g. @noname05716 no longer exists).[/yellow]\n"
+        f"[yellow] Options:[/yellow]\n"
+        f"  1) Open Telegram, join the channel, then: -t 'NoName057(16)'\n"
+        f"  2) Use private invite: -t 'https://t.me/+HASH'\n"
+        f"  3) Use numeric id if known: -t -100xxxxxxxxxx\n"
+        f"[dim] Tried: {', '.join(candidates)} | last_error={last_err}[/dim]"
     )
+    # Re-raise FloodWait so callers can short-circuit storms (hunt related refs, etc.)
+    if flood_hit and isinstance(last_err, FloodWaitError):
+        raise last_err
     raise ValueError(f"Cannot resolve target: {target}")
 

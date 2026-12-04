@@ -6,6 +6,7 @@ and related channels for re-appearance / cross-target tracking.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 
 import aiosqlite
@@ -16,6 +17,182 @@ from rich import box
 from utils import DB_PATH
 
 console = Console()
+
+
+class WatchResolveError(Exception):
+    """User could not be resolved for watchlist add (optional FloodWait hint)."""
+
+    def __init__(self, message: str, *, flood_seconds: int | None = None):
+        super().__init__(message)
+        self.flood_seconds = flood_seconds
+
+
+async def lookup_user_local(target: str | int) -> dict | None:
+    """Resolve a user from local DB (watchlist / profiles) without Telegram API.
+
+    Useful when ResolveUsername is FloodWait-blocked but the id is already known.
+    """
+    await ensure_watchlist_tables()
+    raw = str(target).strip()
+    uid: int | None = None
+    uname: str | None = None
+    if re.fullmatch(r"-?\d{5,}", raw):
+        uid = int(raw)
+    else:
+        uname = raw.lstrip("@").split("/")[-1].lower()
+        if not uname:
+            return None
+
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        if uid is not None:
+            cur = await db.execute(
+                "SELECT * FROM user_watchlist WHERE user_id=?", (uid,)
+            )
+            row = await cur.fetchone()
+            if row:
+                d = dict(row)
+                return {
+                    "id": d["user_id"],
+                    "username": d.get("username"),
+                    "first_name": d.get("first_name"),
+                    "last_name": d.get("last_name"),
+                    "confidence": d.get("confidence") or "high",
+                    "via": "local_watchlist",
+                }
+            cur = await db.execute(
+                "SELECT id, username, display_name, is_bot FROM profiles WHERE id=?",
+                (uid,),
+            )
+            prow = await cur.fetchone()
+            if prow:
+                pd = dict(prow)
+                name = (pd.get("display_name") or "").strip()
+                parts = name.split(None, 1) if name else []
+                return {
+                    "id": pd["id"],
+                    "username": pd.get("username"),
+                    "first_name": parts[0] if parts else None,
+                    "last_name": parts[1] if len(parts) > 1 else None,
+                    "is_bot": bool(pd.get("is_bot")),
+                    "via": "local_profiles",
+                }
+            return None
+
+        cur = await db.execute(
+            "SELECT * FROM user_watchlist WHERE lower(username)=? COLLATE NOCASE",
+            (uname,),
+        )
+        row = await cur.fetchone()
+        if not row:
+            # SQLite COLLATE NOCASE on bind may still need lower()
+            cur = await db.execute(
+                "SELECT * FROM user_watchlist WHERE lower(ifnull(username,''))=?",
+                (uname,),
+            )
+            row = await cur.fetchone()
+        if row:
+            d = dict(row)
+            return {
+                "id": d["user_id"],
+                "username": d.get("username"),
+                "first_name": d.get("first_name"),
+                "last_name": d.get("last_name"),
+                "confidence": d.get("confidence") or "high",
+                "via": "local_watchlist",
+            }
+        cur = await db.execute(
+            "SELECT id, username, display_name, is_bot FROM profiles "
+            "WHERE lower(ifnull(username,''))=?",
+            (uname,),
+        )
+        prow = await cur.fetchone()
+        if prow:
+            pd = dict(prow)
+            name = (pd.get("display_name") or "").strip()
+            parts = name.split(None, 1) if name else []
+            return {
+                "id": pd["id"],
+                "username": pd.get("username"),
+                "first_name": parts[0] if parts else None,
+                "last_name": parts[1] if len(parts) > 1 else None,
+                "is_bot": bool(pd.get("is_bot")),
+                "via": "local_profiles",
+            }
+    return None
+
+
+async def resolve_watch_person(client, target: str, *, confidence: str = "high") -> dict:
+    """Resolve a User for watchlist add: Telethon first, then local DB on FloodWait."""
+    from telethon.errors import FloodWaitError
+    from telethon.tl.types import User
+
+    from client import resolve_entity
+
+    raw = str(target).strip()
+    flood_secs: int | None = None
+    not_user: str | None = None
+
+    # Prefer numeric id — avoids ResolveUsername FloodWait
+    if re.fullmatch(r"-?\d{5,}", raw):
+        try:
+            ent = await client.get_entity(int(raw))
+            if isinstance(ent, User):
+                return {
+                    "id": ent.id,
+                    "username": ent.username,
+                    "first_name": ent.first_name,
+                    "last_name": ent.last_name,
+                    "confidence": confidence,
+                    "is_bot": bool(ent.bot),
+                    "via": "telethon_id",
+                }
+            not_user = type(ent).__name__
+        except FloodWaitError as e:
+            flood_secs = int(getattr(e, "seconds", 0) or 0)
+        except Exception:
+            pass
+
+    if not_user is None:
+        try:
+            ent = await resolve_entity(client, raw)
+            if isinstance(ent, User):
+                return {
+                    "id": ent.id,
+                    "username": ent.username,
+                    "first_name": ent.first_name,
+                    "last_name": ent.last_name,
+                    "confidence": confidence,
+                    "is_bot": bool(ent.bot),
+                    "via": "telethon",
+                }
+            not_user = type(ent).__name__
+        except FloodWaitError as e:
+            flood_secs = int(getattr(e, "seconds", 0) or 0)
+        except ValueError:
+            pass
+        except Exception:
+            pass
+
+    local = await lookup_user_local(raw)
+    if local and local.get("id"):
+        return {
+            **local,
+            "confidence": confidence or local.get("confidence") or "high",
+        }
+
+    if not_user:
+        raise WatchResolveError(f"Target is {not_user}, not a User — need @user or user id")
+    if flood_secs:
+        raise WatchResolveError(
+            f"FloodWait {flood_secs}s on resolve — use numeric user id "
+            f"(from watchlist list / case JSON) and retry.",
+            flood_seconds=flood_secs,
+        )
+    raise WatchResolveError(
+        f"Cannot resolve User '{raw}' — try numeric user id "
+        f"(watchlist list / prior case JSON)."
+    )
 
 
 async def ensure_watchlist_tables() -> None:

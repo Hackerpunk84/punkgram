@@ -7,6 +7,11 @@ Format: newest first.
 
 ## v0.4.2-test — 2026-12-04
 
+- **Monitor UX (menu 3) simplified**: numbered guided flow (`1 list / 2 save / 3 quick hunt / 4 deep hunt`) with default paths and empty-watchlist guard
+- **Watchlist add hardened on FloodWait**: `watchlist add -t @user` now falls back to local DB resolution when Telegram username resolve is rate-limited
+- **Watch-hunt FloodWait storm guard**: short-circuit related `@ref` resolution after first FloodWait; skip private invite refs not joined; prefer id/dialog candidates
+- **Target resolve propagation**: `resolve_entity` re-raises FloodWait to callers so monitor/hunt can stop repeated failing lookups
+- Docs updated for new Monitor flow in `README.md` and `docs/USAGE.md`
 - **FloodWait abort**: `flood_sleep_threshold=0` — no silent sleep-loops on GetParticipants / hunt; skip and continue
 - **Linked discussion → people-hunt**: merge discussion-group members/staff into aggregate identities (source `linked_discussion`, HIGH confidence when membership is confirmed)
 - **Unicode title fold**: `ascii_fold_title` + dialog resolve (stylized titles such as SILENT TRACE / lookalikes)

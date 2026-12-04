@@ -45,20 +45,25 @@ def _ref_of(ent) -> str:
 
 
 async def _resolve_channel(client: TelegramClient, cand: dict):
-    """Resolve soft candidate; never pass raw int into resolve_entity (needs str)."""
+    """Resolve soft candidate; prefer numeric id (avoids ResolveUsername FloodWait)."""
     uname = cand.get("username")
     cid = cand.get("id")
     ref = cand.get("ref")
-    if uname:
-        return await resolve_entity(client, f"@{str(uname).lstrip('@')}")
     if cid is not None:
         try:
             return await client.get_entity(int(cid))
+        except FloodWaitError:
+            raise
         except Exception:
-            return await resolve_entity(client, str(cid))
+            try:
+                return await resolve_entity(client, str(cid))
+            except Exception:
+                pass
+    if uname:
+        return await resolve_entity(client, f"@{str(uname).lstrip('@')}")
     if ref is not None:
         return await resolve_entity(client, str(ref))
-    raise ValueError("candidate senza username/id/ref")
+    raise ValueError("candidate without username/id/ref")
 
 
 def _soft_score(ent: Channel) -> int:
@@ -670,14 +675,24 @@ async def hunt_watchlist(
         fp_cands = await _soft_fingerprints(limit=40)
 
     related_cands: list[dict] = []
+    seen_related: set[str] = set()
     for w in watched:
         for ref in w.get("related_channels") or []:
+            key = str(ref).strip().lower()
+            if not key or key in seen_related:
+                continue
+            seen_related.add(key)
+            uname = None
+            if str(ref).startswith("@"):
+                uname = str(ref).lstrip("@")
+            elif re.fullmatch(r"[A-Za-z0-9_]{4,}", str(ref)):
+                uname = str(ref)
             related_cands.append(
                 {
-                    "id": None,
+                    "id": int(ref) if re.fullmatch(r"-?\d{5,}", str(ref)) else None,
                     "ref": ref,
-                    "title": ref,
-                    "username": ref.lstrip("@") if str(ref).startswith("@") else None,
+                    "title": str(ref),
+                    "username": uname,
                     "soft_score": 5,
                     "via": "watchlist_related",
                 }
@@ -720,8 +735,23 @@ async def hunt_watchlist(
         except Exception as e:
             report["notes"].append(f"pack discovery: {type(e).__name__}: {e}")
 
-    # Resolve related refs that lack id
+    # Resolve related refs that lack id — prefer dialog/fingerprint match (no API).
+    # Abort further ResolveUsername after the first FloodWait (storm guard).
+    from client import _extract_invite_hash
+
+    known_by_uname: dict[str, dict] = {}
+    for pool in (dialog_cands, fp_cands, extra_cands, g_soft):
+        for item in pool or []:
+            u = (item.get("username") or "").lstrip("@").lower()
+            if u and u not in known_by_uname and item.get("id"):
+                known_by_uname[u] = item
+
     resolved_related: list[dict] = []
+    related_flood = False
+    related_api_tries = 0
+    max_related_api = 6
+    skipped_invite = 0
+    skipped_flood = 0
     for c in related_cands:
         if c.get("id"):
             resolved_related.append(c)
@@ -729,15 +759,50 @@ async def hunt_watchlist(
         ref = c.get("ref") or c.get("username")
         if not ref:
             continue
+        uname = (c.get("username") or "").lstrip("@").lower()
+        if uname and uname in known_by_uname:
+            b = {**known_by_uname[uname], "via": "watchlist_related"}
+            resolved_related.append(b)
+            continue
+        # Private invites without join just spam CheckChatInvite — skip in hunt
+        if _extract_invite_hash(str(ref)):
+            skipped_invite += 1
+            continue
+        if related_flood or related_api_tries >= max_related_api:
+            skipped_flood += 1
+            continue
+        related_api_tries += 1
         try:
             ent = await resolve_entity(client, str(ref))
             if isinstance(ent, Channel):
                 b = _brief_chat(ent)
                 b["via"] = "watchlist_related"
                 resolved_related.append(b)
+                u2 = (b.get("username") or "").lower()
+                if u2:
+                    known_by_uname[u2] = b
+        except FloodWaitError as e:
+            related_flood = True
+            skipped_flood += 1
+            report["notes"].append(
+                f"related resolve FloodWait {getattr(e, 'seconds', '?')}s — "
+                f"skip remaining related @refs"
+            )
+            console.print(
+                f"[yellow] FloodWait on related resolve — "
+                f"skip remaining related refs (use dialogs/ids)[/yellow]"
+            )
         except Exception:
             pass
         await asyncio.sleep(0.15)
+    if skipped_invite:
+        report["notes"].append(
+            f"skipped {skipped_invite} private invite related refs (not joined)"
+        )
+    if skipped_flood:
+        report["notes"].append(
+            f"skipped {skipped_flood} related refs after FloodWait / API cap"
+        )
 
     candidates = _merge_candidates(
         common_hits,

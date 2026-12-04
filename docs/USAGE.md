@@ -66,7 +66,7 @@ API: `GET /api/health`, `POST /api/run/<kind>`, `POST /api/session/reclaim`. Inp
 |---|------|----------|
 | **1** Known target | You already have `@` / invite / title / id |
 | **2** Discover | Unknown surface → keyword pack → chain |
-| **3** Monitor | Watchlist operators / reappearances |
+| **3** Monitor | Watch operators — numbered: see list · save · find again |
 | **4** My cases | Reopen dossiers and HTML graphs |
 | **5** Advanced | Single modules |
 | **6** Guides | Playbooks: how to proceed |
