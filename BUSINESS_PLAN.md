@@ -3,8 +3,8 @@
 **Product:** HackerPunk Telegram OSINT Toolkit  
 **Owner:** @hackerpunk2019 — PhD Curzi Fernando L.  
 **Repo:** https://github.com/hackerpunk2019/punkgram  
-**License base:** MIT (community) + commercial Pro overlay  
-**Stage:** v0.3.x — discovery + channel fingerprint tracking
+**Base license:** MIT (community) + commercial Pro overlay  
+**Stage:** v0.4.x — guided cases + flood-safe people-hunt + local web UI
 
 ---
 
@@ -12,76 +12,76 @@
 
 B2B tool for **authorized** threat-intel / OSINT / blue-team labs:
 
-- Enumerazione e intel su canali/gruppi Telegram
-- Discovery surface cybercrime (keyword packs)
-- **Channel fingerprint** (stile TGStat): seguire firme e ri-trovare canali dopo rename/migrazione
+- Enumeration and intel on Telegram channels/groups
+- Cybercrime surface discovery (keyword packs)
+- **Channel fingerprint** (TGStat-style): follow signatures and re-find channels after rename/migration
 
-Non vendere “spyware consumer”. Vendiamo **capability + report + training** a chi ha scope legale.
+Do not sell “consumer spyware.” Sell **capability + reports + training** to buyers with legal scope.
 
 ---
 
-## 2. Monetizzazione (priorità)
+## 2. Monetization (priority)
 
-| Tier | Prezzo | Cosa include | Canale vendita |
-|------|--------|--------------|----------------|
-| **Community** | Free | CLI open source GitHub | Stars / SEO funnel |
-| **Pro** | €79/mese o €499 lifetime | Multi-sessione, cybercrime packs, fingerprint DB sync, PDF report, update prioritari | Lemonsqueezy / Gumroad |
-| **Team** | €299/mese (5 seat) | Shared fingerprint vault, API export, onboarding call | Stripe |
-| **White-label / Retainer** | €2k–8k setup + €500–2k/mese | Branding, moduli custom, training | Direct sales |
-| **Training** | €49–199 corso / €1.5k workshop | “Telegram OSINT con PunkGram” | Landing + upsell Pro |
-| **Assessment** | €1.5k–5k one-shot | Lead da tool gratis → engagement | LinkedIn / inbound |
+| Tier | Price | Includes | Sales channel |
+|------|-------|----------|---------------|
+| **Community** | Free | Open-source CLI on GitHub | Stars / SEO funnel |
+| **Pro** | €79/mo or €499 lifetime | Multi-session, cybercrime packs, fingerprint DB sync, PDF report, priority updates | Lemonsqueezy / Gumroad |
+| **Team** | €299/mo (5 seats) | Shared fingerprint vault, API export, onboarding call | Stripe |
+| **White-label / Retainer** | €2k–8k setup + €500–2k/mo | Branding, custom modules, training | Direct sales |
+| **Training** | €49–199 course / €1.5k workshop | “Telegram OSINT with PunkGram” | Landing + Pro upsell |
+| **Assessment** | €1.5k–5k one-shot | Free-tool leads → engagement | LinkedIn / inbound |
 
-### Feature gate (paywall Pro)
+### Feature gate (Pro paywall)
 
-1. Cybercrime discovery packs estesi + scheduler
-2. Fingerprint vault cloud sync + alert “channel moved”
-3. Export PDF / STIX-lite
+1. Extended cybercrime discovery packs + scheduler
+2. Fingerprint vault cloud sync + “channel moved” alerts
+3. PDF / STIX-lite export
 4. Multi-account Telethon pool
 5. Invite-peek pre-join automation (second session)
 
-### Evitare
+### Avoid
 
-- Ads aggressivi tipo “spy Telegram”
-- Prezzo €5 (attira abuso, zero B2B)
-- Solo stars GitHub senza funnel email
+- Aggressive ads like “spy Telegram”
+- €5 pricing (attracts abuse, zero B2B)
+- GitHub stars only with no email funnel
 
 ---
 
-## 3. Go-to-market (30 giorni)
+## 3. Go-to-market (30 days)
 
-1. Landing PunkGram + waitlist + early-bird Pro  
+1. PunkGram landing + waitlist + early-bird Pro  
 2. Gumroad Pro (PDF + fingerprint CLI flags)  
-3. 1 webinar / thread case-study (report redatti)  
+3. 1 webinar / case-study thread (redacted reports)  
 4. SEO: “telegram channel fingerprint”, “telegram osint tool”, “tgstat alternative cli”  
-5. Dopo ≥10 paganti → SaaS hosted minimale
+5. After ≥10 paying customers → minimal hosted SaaS
 
 ---
 
-## 4. Unit economics (target anno 1)
+## 4. Unit economics (year-1 target)
 
-| Metrica | Target conservativo |
-|---------|---------------------|
+| Metric | Conservative target |
+|--------|---------------------|
 | Pro lifetime early | 40 × €299 ≈ €12k |
-| Pro mensili | 25 × €79 ≈ €2k/mese |
+| Pro monthly | 25 × €79 ≈ €2k/mo |
 | Workshop | 4 × €1.5k ≈ €6k |
-| **ARR grezzo** | ~€40k se mix Pro+workshop |
+| **Gross ARR** | ~€40k if Pro+workshop mix |
 
-Costi: VPS €20–40/mese, Lemonsqueezy fee ~5%, tempo supporto.
+Costs: VPS €20–40/mo, Lemonsqueezy fee ~5%, support time.
 
 ---
 
 ## 5. Product roadmap ↔ revenue
 
-| Versione | Feature | Monetizzazione |
-|----------|---------|----------------|
+| Version | Feature | Monetization |
+|---------|---------|--------------|
 | v0.2 | people-hunt | demo / credibility |
 | **v0.3** | cybercrime hunt + channel fingerprints | **Pro gate candidate** |
-| v0.4 | PDF report + alert rename | Pro paid |
+| v0.4 | guided cases + web UI + flood-safe hunt | Pro paid |
 | v0.5 | multi-session + SaaS MVP | Team tier |
 
 ---
 
-## 6. Compliance note (commerciale)
+## 6. Compliance note (commercial)
 
-Vendita e marketing solo per uso **autorizzato / lab / threat intel**.  
-Disclaimer in README + EULA Pro. Nessuna garanzia di enum su broadcast chiusi (limite Telegram).
+Sales and marketing only for **authorized / lab / threat intel** use.  
+Disclaimer in README + Pro EULA. No guarantee of enum on closed broadcasts (Telegram limit).

@@ -1,71 +1,84 @@
-PunkGram — roadmap API / moduli (post v0.3.0-test)
+PunkGram — API / module roadmap (post v0.3.0-test)
 ==================================================
-Baseline salvata: git tag v0.1.0-test + releases/punkgram-v0.1.0-test.tar.gz
+Baseline saved: git tag v0.1.0-test + releases/punkgram-v0.1.0-test.tar.gz
 v0.2.0-test:     people-hunt
-Corrente:        v0.3.0-test (cybercrime + channel fingerprints)
-Business:        BUSINESS_PLAN.md (monetizzazione Pro / Team / training)
+v0.3.0-test:     cybercrime + channel fingerprints
+Current:         v0.4.2-test (guided cases, flood-safe hunt, input gate, web UI)
+Business:        BUSINESS_PLAN.md (Pro / Team / training monetization)
 
-IMPLEMENTATO in people-hunt
+IMPLEMENTED in people-hunt
 ---------------------------
 [x] messages.CheckChatInvite          → sample participants (pre-join)
-[x] channels.GetParticipants Admins   → staff (+ rights se esposti)
+[x] channels.GetParticipants Admins   → staff (+ rights when exposed)
 [x] channels.GetParticipants Bots
 [x] channels.GetParticipants Search   → alphabet a-z0-9_
-[x] contacts.Search                   → token titolo/about/username
+[x] contacts.Search                   → title/about/username tokens
 [x] mention harvest + get_entity
 [x] users.GetFullUser                 → bio / common_chats
-[x] channels.GetParticipant           → conferma presenza id noti
+[x] channels.GetParticipant           → confirm presence of known ids
+[x] linked discussion merge           → discussion megagroup roster → aggregate identities
+[x] flood_sleep_threshold=0           → skip FloodWait instead of silent sleep loops
+[x] ascii_fold_title                  → resolve stylized / lookalike dialog titles
 
-IMPLEMENTATO in v0.3 (cybercrime + track)
+IMPLEMENTED in v0.3 (cybercrime + track)
 -----------------------------------------
-[x] Keyword packs cybercrime per categoria (cyber/crypto/drugs/weapons/documents/terrorism/fraud)
-    — esclusi pack CSAM / child-exploitation
+[x] Cybercrime keyword packs by category (cyber/crypto/drugs/weapons/documents/terrorism/fraud)
+    — CSAM / child-exploitation packs excluded
 [x] contacts.Search + messages.SearchGlobal discovery
 [x] Channel fingerprint SQLite (id, username history, about_hash, content hashes)
-[x] track add / list / show / resolve (ri-trova dopo rename)
-[x] Auto-fingerprint da cybercrime hits
+[x] track add / list / show / resolve (re-find after rename)
+[x] Auto-fingerprint from cybercrime hits
 
-IMPLEMENTATO advanced people-hunt (inside paths)
+IMPLEMENTED advanced people-hunt (inside paths)
 -----------------------------------------------
-[x] GetMessageReactionsList — reactors su post recenti
-[x] Forward harvest (fwd_from) — user/canali sorgente
-[x] Invite peek 2ª sessione (--peek-session) + warning:
-    serve account NON joinato OPPURE leave dal canale prima;
-    --invite-link t.me/+HASH se -t è solo titolo/id
+[x] GetMessageReactionsList — reactors on recent posts
+[x] Forward harvest (fwd_from) — source users/channels
+[x] Invite peek 2nd session (--peek-session) + warning:
+    needs an account NOT joined OR leave the channel first;
+    --invite-link t.me/+HASH when -t is title/id only
 [x] Homonym megagroups (contacts.Search) + GetReplies + scrape admin/msg
 
-PROSSIME ITERAZIONI
+IMPLEMENTED in v0.4
 -------------------
+[x] Guided investigation menu + case folders (manifest / dossier / HTML graph)
+[x] Input gate (validate target/pack before Telethon)
+[x] Session reclaim (delete run_* clones after each investigation)
+[x] Local web UI (Flask + Waitress)
+[x] Sherlock pivot module
+[x] Monoforum demotion / pick remap
+
+NEXT ITERATIONS
+---------------
 P1  ChannelParticipantsMentions / Recent / Contacts
-    - a volte espongono sottoinsiemi diversi da Search("")
+    - sometimes expose subsets different from Search("")
 
 P2  messages.Search + SearchGlobal
-    - keyword sul canale / global: username admin, "admin", firme
+    - keywords on channel / global: admin usernames, "admin", signatures
 
-P2  channels.GetAdminLog  (solo se admin)
+P2  channels.GetAdminLog  (admin-only)
     - audit log: join/leave, promote, title change
 
 P2  stories.GetPeerStories / GetStoriesByID
-    - se il canale pubblica stories, autori/viewer leak raramente utili
+    - if the channel publishes stories, author/viewer leaks are rarely useful
 
-P3  OSINT esterno (non MTProto)
-    - TGStat / Telemetr / TGHunt / Combot API mirror
+P3  External OSINT (non-MTProto)
+    - TGStat / Telemetr / TGHunt / Combot API mirrors
     - Google/dork: "NoName057" site:t.me OR site:tgstat.com
-    - mirror bot usernames dalla bio → pivot secondari
+    - mirror bot usernames from bio → secondary pivots
 
 P3  Forward-chain graph
-    - mappa canali che forwardano / da cui viene forwardato
-    - cluster di canali affiliati → spesso condividono admin
+    - map channels that forward / are forwarded from
+    - affiliate channel clusters → often share admins
 
-P3  Username history / fragmentation
-    - fragment.com, usernames.buzz, telescan — username abbandonati
+P3  Username history / resurrection
+    - fragment.com, usernames.buzz, telescan — abandoned usernames
 
 P3  Profile photo CV / EXIF cross-match
-    - già media module; collegare face/hash a profile photos admin sospetti
+    - media module already exists; link face/hash to suspicious admin profile photos
 
-LIMITI HARD (Telegram)
+HARD LIMITS (Telegram)
 ----------------------
-- Broadcast + can_view_participants=False → nessun GetParticipants
-  restituisce la member list a non-admin.
-- Dopo ImportChatInvite, lo sample di ChatInvite.participants sparisce.
-- Creator/admin nascosti restano irrecuperabili via API pubblica.
+- Broadcast + can_view_participants=False → GetParticipants never
+  returns the member list to non-admins.
+- After ImportChatInvite, the ChatInvite.participants sample disappears.
+- Hidden creator/admin remain unrecoverable via the public API.

@@ -1,6 +1,6 @@
 # PunkGram
 
-**HackerPunk Telegram OSINT Toolkit** — CLI per profilazione, enum membri, harvest messaggi/media, intel su broadcast, discovery cybercrime, **catena OSINT automatica** e **watchlist operatori** (rintraccio cross-canale).
+**HackerPunk Telegram OSINT Toolkit** — CLI (and local web UI) for profiling, member enum, message/media harvest, broadcast intel, cybercrime discovery, **automated OSINT chains**, and **operator watchlists** (cross-channel hunt).
 
 ![PunkGram menu](docs/screenshots/01-menu.png)
 
@@ -12,106 +12,35 @@
 | **Blog** | [hackerpunk.it](https://hackerpunk.it) |
 | **GitHub** | [hackerpunk2019/punkgram](https://github.com/hackerpunk2019/punkgram) |
 | **License** | [MIT](LICENSE) |
-| **Stack** | Python 3.10+, Telethon, Click, Rich |
+| **Stack** | Python 3.10+, Telethon, Click, Rich, Flask |
 
-> Uso autorizzato / laboratorio OSINT only. Non usare su target senza permesso.
-
----
-
-## Video demo
-
-Demo PunkGram in **due parti** (1080p):
-
-### Parte 1
-[![PunkGram demo — Parte 1](docs/video/punkgram-demo-parte1.gif)](docs/video/punkgram-demo-parte1.mp4)
-
-📥 [Scarica Parte 1](docs/video/punkgram-demo-parte1.mp4)
-
-### Parte 2
-[![PunkGram demo — Parte 2](docs/video/punkgram-demo-parte2.gif)](docs/video/punkgram-demo-parte2.mp4)
-
-📥 [Scarica Parte 2](docs/video/punkgram-demo-parte2.mp4)
-
-📖 [Scheda video](docs/VIDEO.md)
+> Authorized / lab OSINT use only. Do not use against targets without permission.
 
 ---
 
-## Screenshot
+## How it works
 
-### Menu principale
-![Menu](docs/screenshots/01-menu.png)
+PunkGram is a **Telegram OSINT** toolkit (authorized / lab use). It does **not** “download every subscriber”: on many channels the member list is hidden. Instead it **rebuilds leads** (people, bots, links, reappearances) from multiple APIs and stores them in a readable **case** folder.
 
-### People-hunt (broadcast / NoName-style)
-![People-hunt](docs/screenshots/02-people-hunt.png)
+It logs in with **your** Telegram account (Telethon) and runs **locally**.
 
-### Setup rapido
-![Setup](docs/screenshots/03-setup.png)
+1. **Resolve** the target (`@user`, `t.me/…`, invite `t.me/+…`, dialog title, or numeric id).
+2. **Collect** with modules (profile, members if visible, intel, people-hunt, messages/media…).
+3. **Aggregate** people by `user_id` with **confidence** and **sources**.
+4. **Save** under `output/cases/…` → `dossier.md` + HTML graph + JSON.
+5. **Follow** HIGH / confirmed users → watchlist → hunt / Sherlock pivot.
 
-### Panoramica moduli
-![Modules](docs/screenshots/04-modules.png)
+**Input gate:** bad target/pack → error, **no** Telegram search starts.  
+**FloodWait:** no silent sleep loops — skip the step and continue.  
+**Sessions:** after each run, temporary clones are deleted; only the login `.session` remains.
 
----
-
-## Indagini guidate (menu principale)
-
-All’avvio `python punkgram.py` apre un menu **procedurale** (non una lista di moduli grezzi):
-
-| # | Voce | Cosa fa |
-|---|------|---------|
-| **1** | **Known target** | Caso guidato: profile → members/intel/people → media → track → grafo → pivot opz. |
-| **2** | **Discover** | Pack cybercrime → chain → dossier in `output/cases/` |
-| **3** | **Monitor** | Watchlist list / add / hunt (+ offri Sherlock) |
-| **4** | **My cases** | Elenco cartelle caso + path grafo/dossier |
-| **5** | **Advanced** | Moduli singoli (profile, people-hunt, pivot, …) |
-| **6** | **Guides** | Playbook in-tool: come procedere nelle ricerche |
-| **9** | **System** | test / config / lang / credits |
-
-Default INVIO → **1 Known target**. Ogni indagine salva sotto `output/cases/<slug>_<timestamp>/` (`manifest.json`, JSON, `dossier.md`, `*_graph.html`).  
-All’avvio di 1/2/3 compare il playbook della situazione; catalogo: menu **6** o `python punkgram.py guides`.
-
-### Come usarlo (in breve)
-
-1. (Opzionale) menu **6 Guides** se non sai da dove partire.
-2. `python punkgram.py` → **1 Known target** (o **2 Discover** se non hai un canale).
-3. Inserisci `@` / invite `t.me/+…` / titolo / id.
-4. Apri in `output/cases/…` il file **`dossier.md`** e il **`*_graph.html`**.
-5. Metti in **watchlist** solo gli utenti a confidenza **ALTA** (o membership confermata), poi **3 Monitor**.
-
-Guida completa (identità aggregate, confidenza, membership, fonti): **[`docs/USAGE.md`](docs/USAGE.md)#identità-aggregate-e-come-leggere-i-report**.
-
-### Identità aggregate — in una frase
-
-Su canali con lista membri nascosta PunkGram **non** scarica “tutti gli iscritti”: aggrega **piste** da più API (admin, **linked discussion**, peek invite, mention, forward, reaction…) in un’unica riga per `user_id`.  
-**ALTA** = priorità · **MEDIA** = lead · **BASSA** = da verificare · le **fonti** spiegano *come* li abbiamo trovati, non che siano staff.  
-Su FloodWait il client **abortisce/skip** (niente hang da sleep Telethon).
+Full guide (reports, confidence, CLI flags): **[`docs/USAGE.md`](docs/USAGE.md)**.
 
 ---
 
-## Moduli (CLI / menu Advanced)
+## How to use
 
-| Comando | Descrizione |
-|---------|-------------|
-| `profile` | Lookup profilo user / bot / canale / gruppo (+ common chats) |
-| `members` | Enum membri + admin (megagroup) |
-| `messages` | Download / filtro messaggi |
-| `media` | Download media + EXIF / GPS |
-| `channel-intel` | Pivot broadcast: linked chat, bot, firme, dialog correlati |
-| `people-hunt` | Path API alternate (linked discussion, reactions, forwards, peek, GetParticipant) |
-| `cybercrime` | Discovery canali threat-intel (keyword packs) |
-| `chain` | Catena automatica → dossier + grafo (+ case folder) |
-| `watchlist` | Operator watchlist — `list` / `add` / **`hunt`** |
-| `track` | Fingerprint canale + ri-resolve |
-| `pivot` | Username → **Sherlock** (cross-platform) |
-| `guides` | Playbook ricerca (interactive o `-t overview|known|…`) |
-| `web` | UI locale Flask (`http://127.0.0.1:8787/`) — jobs, cases, reclaim |
-| `session-reclaim` | Libera clone `sessions/run_*` + VACUUM |
-| `config` / `lang` / `credits` | Sistema |
-
-CLI + flag: [`docs/USAGE.md`](docs/USAGE.md) · Changelog: [`CHANGELOG.md`](CHANGELOG.md) · Business: [`BUSINESS_PLAN.md`](BUSINESS_PLAN.md) · API: [`ROADMAP_API.txt`](ROADMAP_API.txt)
-
----
-
-## Installazione
+### One-time setup
 
 ```bash
 git clone https://github.com/hackerpunk2019/punkgram.git
@@ -119,213 +48,215 @@ cd punkgram
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
-# Telethon, Rich, Pillow/piexif, aiosqlite, sherlock-project (pivot),
-# Flask + Waitress (UI locale: python punkgram.py web)
+# Telethon, Rich, Pillow/piexif, aiosqlite, sherlock-project,
+# Flask + Waitress (local UI: python punkgram.py web)
+
+python punkgram.py config          # API_ID, API_HASH, PHONE
+python punkgram.py                 # menu → 9 System → 11 TEST (login check)
 ```
 
-### Credenziali Telegram
-
-1. Crea un'app su [my.telegram.org/apps](https://my.telegram.org/apps)
-2. Configura `.env`:
-
-```bash
-python punkgram.py config
-# oppure menu → 9 System → 12 CONFIG
-```
+Create an app at [my.telegram.org/apps](https://my.telegram.org/apps), then configure `.env`:
 
 ```env
 API_ID=12345678
 API_HASH=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 PHONE=+391234567890
 SESSION_NAME=punkgram-session
-LANGUAGE=it
+LANGUAGE=en
 ```
 
-3. Verifica login:
+### Three ways to work
 
-```bash
-python punkgram.py
-# menu → 9 System → 11 TEST
-```
+| Mode | Command | When |
+|------|---------|------|
+| **Guided menu** | `python punkgram.py` | Daily use |
+| **CLI** | `python punkgram.py people-hunt -t @channel --save` | Scripts / precision |
+| **Local web UI** | `python punkgram.py web` → http://127.0.0.1:8787/ | Browser dashboard |
+
+### Main menu
+
+| # | Item | Use when |
+|---|------|----------|
+| **1** Known target | You already have a channel/group/user → full case |
+| **2** Discover | No seed → keyword pack (fraud, hacktivism…) → chain |
+| **3** Monitor | Operators on watchlist → reappearance hunt |
+| **4** My cases | Reopen dossiers / graphs |
+| **5** Advanced | One module at a time |
+| **6** Guides | In-tool playbooks (“where do I start?”) |
+| **9** System | test, config, language, session cleanup |
+
+**Typical flow:** `1` → enter `@channel` or invite → follow prompts → open `output/cases/…/dossier.md` and `*_graph.html`.
+
+Press Enter at the menu for **1 Known target**. Cases land in `output/cases/<slug>_<timestamp>/` (`manifest.json`, JSON, `dossier.md`, `*_graph.html`). On start of 1/2/3 a playbook is shown; catalog: menu **6** or `python punkgram.py guides`.
+
+### Quick path
+
+1. (Optional) menu **6 Guides** if you are unsure where to start.
+2. `python punkgram.py` → **1 Known target** (or **2 Discover** with no seed).
+3. Enter `@` / invite `t.me/+…` / title / id.
+4. Open **`dossier.md`** and **`*_graph.html`** in `output/cases/…`.
+5. Add only **HIGH** (or confirmed membership) users to the **watchlist**, then **3 Monitor**.
 
 ---
 
-## Uso
+## Reading reports (aggregate identities)
 
-Guida completa: **[`docs/USAGE.md`](docs/USAGE.md)**.
+On broadcast channels with a hidden member list you see **aggregate identities**, not an official roster:
 
-### Menu interattivo
+| Confidence | Meaning | Action |
+|------------|---------|--------|
+| **HIGH** | Admin/creator or **confirmed** membership (e.g. linked discussion) | Priority → watchlist |
+| **MEDIUM** | Mention, peek, forward, reaction… | Lead to develop |
+| **LOW** | Weak / lookalike matches | Verify — often noise |
 
-```bash
-python punkgram.py
-python punkgram.py --help
-python punkgram.py <comando> -h
-```
+**Sources** explain *how* we found them — not that they are staff.
 
-### Comandi diretti (esempi)
+PunkGram merges admin lists, **linked discussion** roster, invite peek, mentions, forwards, reactions, and related paths into one row per `user_id`.
+
+---
+
+## Video demo
+
+Two-part demo (1080p):
+
+### Part 1
+[![PunkGram demo — Part 1](docs/video/punkgram-demo-parte1.gif)](docs/video/punkgram-demo-parte1.mp4)
+
+📥 [Download Part 1](docs/video/punkgram-demo-parte1.mp4)
+
+### Part 2
+[![PunkGram demo — Part 2](docs/video/punkgram-demo-parte2.gif)](docs/video/punkgram-demo-parte2.mp4)
+
+📥 [Download Part 2](docs/video/punkgram-demo-parte2.mp4)
+
+📖 [Video notes](docs/VIDEO.md)
+
+---
+
+## Screenshots
+
+### Main menu
+![Menu](docs/screenshots/01-menu.png)
+
+### People-hunt (broadcast / NoName-style)
+![People-hunt](docs/screenshots/02-people-hunt.png)
+
+### Quick setup
+![Setup](docs/screenshots/03-setup.png)
+
+### Modules overview
+![Modules](docs/screenshots/04-modules.png)
+
+---
+
+## Modules (CLI / Advanced menu)
+
+| Command | Description |
+|---------|-------------|
+| `profile` | Lookup user / bot / channel / group (+ common chats) |
+| `members` | Enum members + admins (megagroup) |
+| `messages` | Download / filter messages |
+| `media` | Download media + EXIF / GPS |
+| `channel-intel` | Broadcast pivots: linked chat, bots, signatures, related dialogs |
+| `people-hunt` | Alternate API paths (linked discussion, reactions, forwards, peek, GetParticipant) |
+| `cybercrime` | Threat-intel channel discovery (keyword packs) |
+| `chain` | Automated chain → dossier + graph (+ case folder) |
+| `watchlist` | Operator watchlist — `list` / `add` / **`hunt`** |
+| `track` | Channel fingerprint + re-resolve |
+| `pivot` | Username → **Sherlock** (cross-platform) |
+| `guides` | Research playbooks (interactive or `-t overview\|known\|…`) |
+| `web` | Local Flask UI (`http://127.0.0.1:8787/`) — jobs, cases, reclaim |
+| `session-reclaim` | Free `sessions/run_*` clones + VACUUM |
+| `config` / `lang` / `credits` | System |
+
+CLI flags: [`docs/USAGE.md`](docs/USAGE.md) · Changelog: [`CHANGELOG.md`](CHANGELOG.md) · Business: [`BUSINESS_PLAN.md`](BUSINESS_PLAN.md) · API: [`ROADMAP_API.txt`](ROADMAP_API.txt)
+
+### Example commands
 
 ```bash
 # Lookup & content
 python punkgram.py profile  -t @username --save
-python punkgram.py members  -t @gruppo --max-members 50 --preview 20 --save
-python punkgram.py messages -t @canale -l 50 -k keyword --since 2024-01-01 --save
-python punkgram.py media    -t @canale -l 5 --max-mb 15 --timeout 120 --save
+python punkgram.py members  -t @somegroup --max-members 50 --preview 20 --save
+python punkgram.py messages -t @channel -l 50 -k keyword --since 2024-01-01 --save
+python punkgram.py media    -t @channel -l 5 --max-mb 15 --timeout 120 --save
 
-# Broadcast / NoName
+# Broadcast / closed lists
 python punkgram.py channel-intel -t 'https://t.me/+INVITE' --join-invite -l 200 --save
 python punkgram.py people-hunt   -t 'https://t.me/+INVITE' --join-invite --save
-python punkgram.py people-hunt -t 'NoName057(16)🇷🇺' --invite-link 'https://t.me/+HASH' --peek-session other-session --save
+python punkgram.py people-hunt -t 'NoName057(16)' --invite-link 'https://t.me/+HASH' --peek-session other-session --save
 
-# Pipeline strutturale
+# Structural pipeline
 python punkgram.py cybercrime --pack fraud --deep --max-queries 8 --save
 python punkgram.py chain -p fraud --pick 2
-python punkgram.py chain -t '@phishing_kit' --images-only
-python punkgram.py watchlist add -t @BlgFat --label operator
+python punkgram.py watchlist add -t @SomeOp --label operator
 python punkgram.py watchlist hunt --pack fraud --save
-python punkgram.py watchlist hunt -t @publicmegagroup --save
 python punkgram.py watchlist list
 
 # Fingerprint / re-resolve
-python punkgram.py track add -t @canale -L watched --save
-python punkgram.py track list -L cybercrime
-python punkgram.py track show -i CHANNEL_ID
+python punkgram.py track add -t @channel -L watched --save
 python punkgram.py track resolve -i CHANNEL_ID
-python punkgram.py track purge
 
-# Pivot Sherlock (Hackers-Arise style)
-python punkgram.py pivot -u marik_crow --save
-python punkgram.py pivot -s @publicgroup --limit 5 --save
+# Sherlock pivot
+python punkgram.py pivot -u some_user --save
 python punkgram.py pivot --from-json output/people_hunt_….json --limit 3 --save
-python punkgram.py pivot --extract-only -s @gruppo --limit 50
 
-# Sistema
-python punkgram.py config
-python punkgram.py lang it
-python punkgram.py session-reclaim   # libera sessions/run_* + VACUUM
-python punkgram.py web               # UI locale http://127.0.0.1:8787/
+# System
+python punkgram.py lang en
+python punkgram.py session-reclaim
+python punkgram.py web
 ```
 
-### Flag comuni
+### Common flags
 
-| Flag | Effetto |
-|------|---------|
-| `-t` / `--target` | `@user` · `t.me/…` · `t.me/+INVITE` · titolo dialog · id |
-| `--join-invite` | Auto-join invite privato |
-| `--save` / `--no-save` / `-o PATH` | Controllo salvataggio JSON |
-| `--db` | Anche SQLite (profile / members / messages) |
+| Flag | Effect |
+|------|--------|
+| `-t` / `--target` | `@user` · `t.me/…` · `t.me/+INVITE` · dialog title · id |
+| `--join-invite` | Auto-join private invite |
+| `--save` / `--no-save` / `-o PATH` | JSON save control |
+| `--db` | Also SQLite (profile / members / messages) |
 
-### Chain — flag principali
-
-| Flag | Default | Note |
-|------|---------|------|
-| `-p` / `--pack` | `fraud` | Pack discovery di partenza |
-| `--pick` | `2` | Quanti target soft top (megagroup-first) |
-| `-t` / `--target` | — | Salta discovery: un solo target |
-| `--images-only` | on | Solo foto/image/* per EXIF/GPS |
-| `--out-dir` | `output/cases/chain_<stamp>/` | Case folder: JSON/MD + grafo HTML |
-
-### Watchlist — sottocomandi
-
-| Comando | Flag | Note |
-|---------|------|------|
-| `watchlist` / `list` | `--min-confidence` | Elenca operatori salvati |
-| `watchlist add` | `-t`, `-L`, `--confidence` | Aggiunge @user / user id |
-| `watchlist hunt` | `-t`, `-p`, `--max-soft` | Cerca watched id su common chats, megagroup, msg |
-
-`hunt` usa: **GetCommonChats** · soft dialogs · fingerprint DB · GetParticipant · ParticipantsSearch · message sender/mention/forward → aggiorna `user_watchlist_sightings`.
-
-### Cybercrime — flag principali
-
-| Flag | Default | Note |
-|------|---------|------|
-| `-p` / `--pack` | `hacktivism` | Pack o `all` / `custom` |
-| `-q` / `--query` | — | Query extra (ripetibile) |
-| `--max-queries` | `10` | Limite query |
-| `--no-posts` | off | Skip `SearchPosts` (Premium) |
-| `--deep` | off | Varianti + username probe + dialog scan + pivot |
-
-Ranking hit: **megagroup > no-username > non-broadcast**.
-
-### Track — sottocomandi
-
-| Comando | Flag | Note |
-|---------|------|------|
-| `track add` | `-t`, `-L`, `--join-invite` | Registra firma |
-| `track list` | `-L` | Auto-purge noise cybersec |
-| `track show` | `-i ID` | Dettaglio firma |
-| `track resolve` | `-i ID` | Ri-trova canale (match stretto) |
-| `track purge` | — | Rimuove FP spurii |
-
-### Formati target
+### Target formats
 
 - `@username`
 - `https://t.me/name`
-- `https://t.me/+INVITE` (usa `--join-invite` se non sei ancora membro)
-- `'Titolo canale'` (se già nei dialog)
-- id numerico user/canale
+- `https://t.me/+INVITE` (use `--join-invite` if not a member yet)
+- Channel title (if already in dialogs)
+- Numeric user/channel id
 
-### Sessioni isolate
+### Isolated sessions
 
-Ogni avvio clona `SESSION_NAME.session` in `sessions/<name>/run_<pid>_*.session`. Processi paralleli non condividono il SQLite Telethon; auth syncata alla canonica in uscita.
-
----
-
-## People-hunt (broadcast chiusi)
-
-Su canali `broadcast=True` con `can_view_participants=False` la member list non è esposta. Path alternativi:
-
-1. **Invite peek** — `CheckChatInvite` sample (meglio **prima** del join)
-2. **Admins / Bots** filters
-3. **Alphabet search** — `ChannelParticipantsSearch(a-z0-9_)`
-4. **contacts.Search** — token da titolo/about
-5. **Mention / reactions / forwards** + resolve
-6. **GetParticipant** anti-noise + **GetFullUser**
+Each run clones `SESSION_NAME.session` into `sessions/<name>/run_<pid>_*.session`. Parallel processes do not share Telethon’s SQLite; auth is synced back to the canonical file on exit, then the clone is removed.
 
 ---
 
-## Output
+## Output layout
 
-- Report a video (Rich) — guida «Come leggere», confidenza, legenda
-- **Casi indagine:** `output/cases/<slug>_<timestamp>/` (`manifest.json`, JSON, `dossier.md`, grafo HTML)
-- JSON ad hoc in `output/` (moduli Advanced / CLI)
-- Pivot Sherlock: `output/pivot/` (txt / JSON / CSV)
-- SQLite: `output/telegram_osint.db` (profile/members + **user_watchlist**)
-- Media in `output/media/` o sotto la cartella caso
+```
+output/cases/<kind>_<slug>_<timestamp>/
+  manifest.json      # index
+  dossier.md         # human summary
+  *_graph.html       # channel↔people graph (browser)
+  *.json             # machine-readable data
+  media/             # photos + EXIF/GPS when present
+```
 
-I path `output/`, `logs/`, `sessions/`, `*.session`, `.env` sono in `.gitignore`.
+Also: ad-hoc JSON under `output/`, Sherlock under `output/pivot/`, SQLite `output/telegram_osint.db`.  
+`output/`, `logs/`, `sessions/`, `*.session`, `.env` are gitignored.
 
 ---
 
-## Struttura
+## Project layout
 
 ```
 punkgram/
-├── punkgram.py              # CLI + menu indagini (entry point)
-├── ui.py                    # Branding / menu indagini+advanced / prompt
-├── i18n.py                  # EN/IT strings
-├── client.py                # Telethon + session isolate + resolve
-├── config.py                # .env wizard
-├── utils.py                 # JSON / SQLite helpers
-├── modules/
-│   ├── investigation.py     # wizard casi + manifest output/cases/
-│   ├── report_guide.py      # legende confidenza / come leggere
-│   ├── graph_export.py      # grafo HTML canale↔utente
-│   ├── username_extractor.py
-│   ├── sherlock_pivot.py    # pivot Sherlock
-│   ├── profile.py
-│   ├── members.py
-│   ├── messages.py
-│   ├── media.py
-│   ├── channel_intel.py
-│   ├── people_hunt.py
-│   ├── cybercrime.py
-│   ├── channel_track.py
-│   ├── osint_chain.py
-│   ├── watchlist.py
-│   ├── watch_hunt.py
-│   └── search_expand.py
+├── punkgram.py              # CLI + guided menu (entry point)
+├── ui.py / i18n.py          # Branding, menus, EN/IT UI strings
+├── client.py                # Telethon + isolated sessions + resolve
+├── config.py / utils.py
+├── modules/                 # profile, people_hunt, cybercrime, chain, …
+├── web/                     # Local Flask UI
 ├── docs/
-│   ├── USAGE.md
+│   ├── USAGE.md             # Full English usage guide
 │   ├── VIDEO.md
 │   ├── screenshots/
 │   └── video/
@@ -337,23 +268,24 @@ punkgram/
 
 ---
 
-## Versioni
+## Versions
 
-| Tag | Note |
-|-----|------|
+| Tag | Notes |
+|-----|-------|
 | `v0.1.0-test` | Baseline: profile, members, messages, media, channel-intel |
-| `v0.2.0-test` | People-hunt + roadmap API |
+| `v0.2.0-test` | People-hunt + API roadmap |
 | `v0.3.0-test` | Cybercrime discovery + channel fingerprints |
-| `v0.4.0-test` | CHAIN + watchlist hunt + menu pipeline strutturale |
-| `v0.4.1-test` | **Indagini guidate**, case folder, grafo HTML, Sherlock pivot, report UX |
+| `v0.4.0-test` | CHAIN + watchlist hunt + structural pipeline menu |
+| `v0.4.1-test` | Guided investigations, case folders, HTML graph, Sherlock, report UX |
 | `v0.4.2-test` | FloodWait abort, linked→people, input gate, session reclaim, **web UI** |
-| (repo) | Owner GitHub: **hackerpunk2019/punkgram** — vedi [`CHANGELOG.md`](CHANGELOG.md) |
+
+See [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
 ## Disclaimer
 
-Tool pensato per **esercitazioni OSINT autorizzate** e hardening. L’operatore è responsabile del rispetto di leggi, ToS Telegram e scope autorizzato.
+Built for **authorized OSINT exercises** and hardening. The operator is responsible for laws, Telegram ToS, and authorized scope.
 
 ---
 
@@ -364,4 +296,4 @@ Author: **@hackerpunk2019 — PhD Curzi Fernando L.**
 Blog: [https://hackerpunk.it](https://hackerpunk.it)  
 GitHub: [https://github.com/hackerpunk2019/punkgram](https://github.com/hackerpunk2019/punkgram)
 
-toolkit OSINT Telegram.
+Reference methodology: Telegram OSINT toolkit articles (Hackers-Arise).
